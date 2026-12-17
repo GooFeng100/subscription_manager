@@ -9,6 +9,7 @@ import { syncUserLifecycle } from "../services/user-lifecycle.js";
 import { formatShanghaiDate } from "../lib/shanghai-date.js";
 import {
   buildSubscriptionInfoName,
+  buildSubscriptionNodePrefix,
   decorateRawSubscriptionContent,
   decorateShadowrocketSubscriptionContent,
   insertClashSubscriptionInfoGroup,
@@ -350,6 +351,7 @@ router.get("/sub/:token", async (req, res) => {
       body,
       buildSubscriptionInfoName({
         version: String(subVersion.version),
+        nodeGroup: group?.name || "未分组",
         expireDate: formatSubscriptionExpireDate(syncedUser),
         suffix: buildEmptySubscriptionSuffix(status)
       })
@@ -473,7 +475,7 @@ router.get("/sub/:token", async (req, res) => {
     const expireDate = formatSubscriptionExpireDate(syncedUser);
     const payload = decorateShadowrocketSubscriptionContent(
       buildShadowrocketSubscriptionContent(nodePoolText),
-      `📌 V${subVersion.version}｜到期 ${expireDate}`
+      buildSubscriptionNodePrefix({ version: String(subVersion.version), nodeGroup: group.name, expireDate })
     );
     if (!payload) {
       logAccessAfterResponse(res, {
@@ -521,7 +523,7 @@ router.get("/sub/:token", async (req, res) => {
     const expireDate = formatSubscriptionExpireDate(syncedUser);
     const rawPayload = decorateRawSubscriptionContent(
       buildRawNodeSubscriptionContent(nodePoolText),
-      `📌 V${subVersion.version}｜到期 ${expireDate}`
+      buildSubscriptionNodePrefix({ version: String(subVersion.version), nodeGroup: group.name, expireDate })
     );
     const payload = encodeBase64SubscriptionContent(rawPayload);
     if (!payload) {
@@ -599,7 +601,7 @@ router.get("/sub/:token", async (req, res) => {
   const responseText = (target === "clash" || target === "mihomo")
     ? insertClashSubscriptionInfoGroup(
       template,
-      buildSubscriptionInfoName({ version: String(subVersion.version), expireDate })
+      buildSubscriptionInfoName({ version: String(subVersion.version), nodeGroup: group.name, expireDate })
     )
     : template;
   logAccessAfterResponse(res, {

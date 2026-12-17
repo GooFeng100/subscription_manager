@@ -1,5 +1,14 @@
 # TASK_STATE
 
+## 2026-12-17 Clash 与 SS 订阅信息增加节点组
+
+- 当前目标与完成状态：Clash 首个策略组按“订阅信息｜版本号｜节点组｜到期日”显示；SS 首个节点名增加节点组。已实现、部署并用两个不同节点组的现有用户验证通过。
+- 文件变更：`backend/src/lib/subscription-display.ts` 为 Clash 信息组和节点展示前缀加入节点组，并对 Clash YAML 策略组名称加引号转义；`backend/src/routes/stage4.ts` 将用户所属组名传入 Clash、SS 和共用该前缀的 Shadowrocket 路径，包括空 Clash 订阅；更新 `docs/TASK_STATE.md`。未修改用户、节点组、模板或运行设置。
+- 关键命令：`docker compose -f compose.yaml build app`（TypeScript 构建通过）、新镜像内调用显示名称函数并用 `js-yaml` 解析特殊字符组名、`docker compose -f compose.yaml up -d --no-deps app`、容器内只读 Mongo 查询并实际请求四次 `GET /sub/:token?target=clash|ss`、`curl /health`、`docker compose ps`、`git diff --check`；均在 `/srv/projects/subscription-manager` 执行。未输出 token 或节点 URI。
+- Docker/容器状态：app 已重建并运行，容器 ID `8b9cbb5bb43a`；web 与 subconverter 保持运行，未重建。`/health` HTTP 200。后端重启使原内存登录会话失效。
+- API/界面状态：`test0002`（test01）Clash 首组为 `📌 订阅信息｜V26.12.2｜test01｜到期 2027-01-09`，SS 首节点以 `📌 V26.12.2｜test01｜到期 2027-01-09｜` 开头；`test0003`（test02）分别为 `📌 订阅信息｜V26.12.2｜test02｜到期 2027-01-05` 和 `📌 V26.12.2｜test02｜到期 2027-01-05｜`。四个实际响应均 HTTP 200；SS 原节点名仍在前缀后。组名含冒号和 `#` 的模拟值可被 YAML 正确解析。本轮无前端代码或界面交互变更。
+- 下一步与阻点：无功能阻点；如客户端缓存旧订阅，重新更新订阅即可看到新名称。
+
 ## 2026-12-17 已保存的节点组文件名模板端到端验证
 
 - 当前目标与完成状态：验证管理员保存 `{{username}}_{{node_group}}_云域数字` 后，实际订阅下载文件名是否按用户所在节点组替换。已验证通过。
