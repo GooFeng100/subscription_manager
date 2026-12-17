@@ -33,6 +33,7 @@
             <th>到期日</th>
             <th>实际失效日</th>
             <th>状态</th>
+            <th>节点组</th>
             <th>订阅token</th>
             <th>备注</th>
             <th>操作区</th>
@@ -56,6 +57,7 @@
               </div>
             </td>
             <td><span class="status" :class="statusClass(u.status)">{{ statusLabel(u.status) }}</span></td>
+            <td>{{ groupName(u.nodeGroupId) }}</td>
             <td class="mono">{{ maskToken(u.sub_token) }}</td>
             <td>{{ u.note || '-' }}</td>
             <td>
@@ -68,7 +70,7 @@
             </td>
           </tr>
           <tr v-if="filteredItems.length === 0" class="empty-row">
-            <td colspan="9">暂无用户数据</td>
+            <td colspan="10">暂无用户数据</td>
           </tr>
         </tbody>
       </table>
@@ -85,6 +87,7 @@
           <div class="field"><span>联系方式</span><div class="value">{{ selected?.contact || '-' }}</div></div>
           <div class="field"><span>到期时间</span><div class="value">{{ fmtDay(selected?.expire_at) }}</div></div>
           <div class="field"><span>实际失效时间</span><div class="value">{{ fmtDay(selected?.disable_after) }}</div></div>
+          <div class="field"><span>节点组</span><div class="value">{{ groupName(selected?.nodeGroupId) }}</div></div>
           <div class="field token-field">
             <span>订阅 Token</span>
             <div class="value mono">{{ selected?.sub_token || '-' }}</div>
@@ -133,6 +136,7 @@
           </label>
           <label class="field"><span>联系方式</span><input id="admin-user-edit-contact" name="adminUserEditContact" class="edit-input" v-model="editForm.contact" placeholder="邮箱或手机号（可选）" /></label>
           <label class="field"><span>到期时间</span><input id="admin-user-edit-expire-at" name="adminUserEditExpireAt" class="edit-input" v-model="editForm.expire_at" type="date" /></label>
+          <label class="field"><span>节点组</span><select v-model="editForm.nodeGroupId" class="edit-input"><option v-for="group in nodeGroups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
           <div class="field token-field" @click.stop>
             <span>订阅 Token</span>
             <div class="token-row">
@@ -192,6 +196,7 @@
           </label>
           <label>联系方式<input id="admin-user-add-contact" name="adminUserAddContact" v-model="addForm.contact" placeholder="邮箱或手机号（可选）" /></label>
           <label>到期时间<input id="admin-user-add-expire-at" name="adminUserAddExpireAt" v-model="addForm.expire_at" type="date" /></label>
+          <label>节点组<select v-model="addForm.nodeGroupId"><option v-for="group in nodeGroups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
           <label>备注<textarea id="admin-user-add-note" name="adminUserAddNote" v-model="addForm.note" rows="3" placeholder="选填，添加用户相关备注信息"></textarea></label>
         </div>
         <div class="modal-actions">
@@ -226,6 +231,7 @@ import { validatePassword, validateUsername } from '../lib/validators';
 type Item = {
   id: string;
   username: string;
+  nodeGroupId: string | null;
   contact?: string | null;
   note?: string | null;
   status: 'inactive' | 'active' | 'grace' | 'expired' | 'disabled' | string;
@@ -236,6 +242,9 @@ type Item = {
 };
 
 const items = ref<Item[]>([]);
+const nodeGroups = ref<Array<{ id: string; name: string; is_default: boolean }>>([]);
+const defaultGroupId = computed(() => nodeGroups.value.find((group) => group.is_default)?.id || '');
+function groupName(id?: string | null) { return nodeGroups.value.find((group) => group.id === id)?.name || '未指定'; }
 const error = ref('');
 const qUsername = ref('');
 const qContact = ref('');
@@ -254,8 +263,8 @@ const editError = ref('');
 const addFieldError = ref<{ username?: string; password?: string }>({});
 const editFieldError = ref<{ password?: string }>({});
 
-const editForm = ref({ username: '', password: '', contact: '', status: 'inactive', expire_at: '', disable_after: '', sub_token: '', note: '' });
-const addForm = ref({ username: '', password: '', contact: '', expire_at: '', note: '' });
+const editForm = ref({ username: '', password: '', contact: '', status: 'inactive', expire_at: '', disable_after: '', sub_token: '', note: '', nodeGroupId: '' });
+const addForm = ref({ username: '', password: '', contact: '', expire_at: '', note: '', nodeGroupId: '' });
 
 const filteredItems = computed(() => items.value.filter((u) => {
   const okUsername = qUsername.value ? u.username.toLowerCase().includes(qUsername.value.toLowerCase()) : true;
@@ -323,6 +332,7 @@ function openEdit(u: Item) {
     expire_at: (u.expire_at || '').slice(0, 10),
     disable_after: (u.disable_after || '').slice(0, 10),
     sub_token: u.sub_token || '',
+    nodeGroupId: u.nodeGroupId || defaultGroupId.value,
     note: u.note || ''
   };
   showEditPassword.value = false;
@@ -346,7 +356,8 @@ async function submitEdit() {
     const payload: Record<string, unknown> = {
       contact: editForm.value.contact.trim() || null,
       expire_at: editForm.value.expire_at || null,
-      note: editForm.value.note.trim() || null
+      note: editForm.value.note.trim() || null,
+      nodeGroupId: editForm.value.nodeGroupId
     };
     if (editForm.value.password.trim()) {
       payload.password = editForm.value.password.trim();
@@ -379,7 +390,7 @@ async function resetTokenInEdit() {
 }
 
 function openAdd() {
-  addForm.value = { username: '', password: '', contact: '', expire_at: '', note: '' };
+  addForm.value = { username: '', password: '', contact: '', expire_at: '', note: '', nodeGroupId: defaultGroupId.value };
   showAddPassword.value = false;
   addError.value = '';
   addFieldError.value = {};
@@ -407,7 +418,8 @@ async function submitAdd() {
         password: addForm.value.password,
         contact: addForm.value.contact.trim() || null,
         expire_at: addForm.value.expire_at || null,
-        note: addForm.value.note.trim() || null
+        note: addForm.value.note.trim() || null,
+        nodeGroupId: addForm.value.nodeGroupId
       })
     });
     await loadUsers();
@@ -468,8 +480,12 @@ onMounted(async () => {
 
 async function loadUsers() {
   try {
-    const data = await api<{ items: Item[] }>('/api/admin/users');
+    const [data, groups] = await Promise.all([
+      api<{ items: Item[] }>('/api/admin/users'),
+      api<{ items: Array<{ id: string; name: string; is_default: boolean }> }>('/api/admin/node-groups')
+    ]);
     items.value = data.items || [];
+    nodeGroups.value = groups.items || [];
   } catch (e) {
     error.value = `接口读取失败：${(e as Error).message}`;
     items.value = [];

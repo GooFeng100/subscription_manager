@@ -1,5 +1,80 @@
 # TASK_STATE
 
+## 2026-12-17 已保存的节点组文件名模板端到端验证
+
+- 当前目标与完成状态：验证管理员保存 `{{username}}_{{node_group}}_云域数字` 后，实际订阅下载文件名是否按用户所在节点组替换。已验证通过。
+- 文件变更：本轮仅更新 `docs/TASK_STATE.md`；业务代码、容器和线上设置均未通过本轮命令修改。订阅请求按正常流程产生访问日志和限流计数。
+- 关键命令：生产 app 容器内只读查询已保存模板、两个测试用户及其节点组，使用其现有 token 实际请求四次 `GET /sub/:token?target=ss|clash` 并检查 `Content-Disposition`；`docker compose ps --format json`、`curl http://127.0.0.1:8084/health`、`git diff --check`。未输出 token 或节点 URI。
+- Docker/容器状态：app `a6ef6bab2683`、web `ec10254c28c5`、subconverter 均 running；未重建或重启。`/health` HTTP 200。
+- API/界面状态：线上已保存模板精确为 `{{username}}_{{node_group}}_云域数字`。`test0002`（test01）SS 和 Clash 均 HTTP 200，文件名分别为 `test0002_test01_云域数字.txt`、`test0002_test01_云域数字.yaml`；`test0003`（test02）两格式均 HTTP 200，文件名分别为 `test0003_test02_云域数字.txt`、`test0003_test02_云域数字.yaml`。四项均与预期一致；本轮未另做界面交互测试。
+- 下一步与阻点：无；节点组文件名占位符已在真实订阅响应中生效。
+
+## 2026-12-17 文件名模板节点组占位符与订阅信息核验
+
+- 当前目标与完成状态：订阅文件名模板新增 `{{node_group}}` 占位符，按当前用户实际节点组名称替换；同时核对 Clash 首个策略组和 SS 首个节点名是否仍含当前版本、到期日。代码已部署，两个现有测试用户的订阅信息核验通过。
+- 文件变更：`backend/src/routes/stage4.ts` 在生成订阅响应文件名时加入节点组名称，覆盖正常 Clash、SS、Shadowrocket 及空订阅分支；`frontend/src/pages/AdminSettingsPage.vue` 增加占位符说明和示例，并修正文件名生成方式的说明；更新 `docs/TASK_STATE.md`。未修改现有运行设置值。
+- 关键命令：`docker compose -f compose.yaml build app web`、`docker compose -f compose.yaml up -d --no-deps app web`、生产容器内只读 Mongo 查询与真实 `GET /sub/:token?target=ss|clash` 请求、从已部署编译文件提取文件名函数做占位符调用检查、`curl` 检查页面和 `/health`、`docker inspect`、`git diff --check`；均在 `/srv/projects/subscription-manager` 执行。未输出订阅 token 或节点 URI。
+- Docker/容器状态：app 更新为 `a6ef6bab2683`、web 更新为 `ec10254c28c5`，均 running；subconverter、Mongo、Redis、Caddy 容器 ID 未变化且 running。后端重启使原内存登录会话失效。
+- API/界面状态：前后端 TypeScript 与 Vite 构建通过；`/admin/settings` 返回新版 JS `/assets/index-EV8JkAYA.js`，前后端构建产物均含 `node_group`；`/health` HTTP 200。已部署编译代码的文件名函数以 `{{username}}_{{node_group}}_云域数字` 为模板，返回预期的 `test0002_test01_云域数字`。当前线上保存的文件名模板仍是 `{{username}}_云域数字`，因此实际响应文件名仍为 `test0002_云域数字`、`test0003_云域数字` 加格式扩展名；本轮未临时改写生产设置来做占位符端到端验证。
+- 真实订阅核验：版本 `26.12.2`。`test0002`（test01，到期 2027-01-09）Clash、SS 均 HTTP 200；Clash 首组为 `📌 订阅信息｜V26.12.2｜到期 2027-01-09`，SS 首节点名以 `📌 V26.12.2｜到期 2027-01-09｜` 开头。`test0003`（test02，到期 2027-01-05）两格式均 HTTP 200；首组、首节点均含 `V26.12.2` 和 `2027-01-05`。请求按正常流程产生订阅访问日志、限流计数，未修改用户、节点组或全局节点池。
+- 下一步与阻点：如需文件名实际包含节点组，管理员在系统设置中把模板改为含 `{{node_group}}` 的格式并保存；当前无部署阻点。冷缓存时 Clash 转换 10 秒超时的问题仍待单独处理。
+
+## 2026-12-17 两个新用户的节点组订阅隔离测试
+
+- 当前目标与完成状态：按用户要求验证新建的两个用户获取订阅时是否只收到各自节点组的节点。已使用真实生产订阅接口验证通过：`test0002 → test01` 返回 3 个节点，`test0003 → test02` 返回 4 个节点，两个组的原始节点集合无重叠；Clash 代理的服务器与端口也逐一对应各自组的源节点。
+- 文件变更：本轮仅更新 `docs/TASK_STATE.md`，未修改业务代码或配置。
+- 关键命令：检查 `backend/src/routes/stage4.ts`、`backend/src/lib/subscription-template-cache.ts`、`backend/src/lib/subscription-display.ts`；`docker compose -f compose.yaml ps`；生产容器内以只读 Mongo 查询用户/组/节点绑定，并使用两名用户现有 token 请求 `GET /sub/:token?target=ss` 与 `?target=clash`；检查 app、subconverter 日志；`git diff --check`。命令均从 `/srv/projects/subscription-manager` 执行，未输出 token 或节点 URI。
+- Docker/容器状态：app、web、subconverter 均 running，未重建或重启；Mongo、Redis、Caddy 未改变。当前 app 为 `6efdafb549eb`、web 为 `06388548df7a`。
+- API/界面状态：两名用户均 active、订阅 token 存在，节点组版本均为 `26.12.2`。`ss` 原始订阅均 HTTP 200，去除订阅展示前缀后与各自组节点身份完全一致，组间重叠 0；首次逐行字符串比较各差 1 条，是接口为首个节点添加版本/到期展示前缀，不是跨组节点。`clash` 初次请求均因 subconverter 下载远程规则超过配置的 10000ms 而 HTTP 503；规则缓存后复测均 HTTP 200，分别有 3/4 个代理，所有代理 `server:port` 与各自组源节点逐一一致。正常订阅请求产生访问日志、限流计数和模板缓存；未修改用户、节点组或全局节点池。
+- 下一步与阻点：订阅分组隔离已证实。已发现冷缓存时 Clash 转换可能超过 10 秒并返回 503，后续需要单独处理首次转换超时；目前缓存建立后两人均能正常获取 Clash 订阅。
+
+## 2026-12-17 节点组选中颜色方向修正
+
+- 当前目标与完成状态：按用户两张截图修正上一版颜色方向。左侧节点组和右侧节点卡片统一为选中蓝底、未选中浅底，移除黑底；已完成前端构建、部署和浏览器渲染核验。
+- 文件变更：`frontend/src/pages/AdminNodeGroupsPage.vue` 将选中背景设为图二按钮显示的蓝色 `#92b1f5`、未选中背景设为 `#f8fafc`，两种状态均使用深色文字及对应浅色/蓝色边框；更新 `docs/TASK_STATE.md`。
+- 关键命令：`docker compose -f compose.yaml build web`、`docker compose -f compose.yaml up -d --no-deps web`、临时 Playwright 容器加载生产前端并模拟只读 API 验证 computed style 与勾选切换、`curl` 检查 `/admin/node-groups` 和 `/health`、`docker inspect`、`git diff --check`；均从 `/srv/projects/subscription-manager` 执行。
+- Docker/容器状态：仅 `web` 更新为 `06388548df7a`，running；`app` 仍为 `6efdafb549eb`，`subconverter`、Mongo、Redis、Caddy 容器 ID 未变化且 running；Playwright 验证容器已退出。
+- API/界面状态：前端 `vue-tsc -b && vite build` 通过；生产 `/admin/node-groups` 加载 `/assets/index-IA8-u-pe.js` 和 `/assets/index-DnaKZyvS.css`，`/health` HTTP 200。浏览器 computed style：左侧和右侧选中均为 `rgb(146,177,245)` 蓝底，未选中均为 `rgb(248,250,252)` 浅底，文字均为 `rgb(15,23,42)`；点击未选节点后选中状态生效。API 在验证中全部模拟拦截，未写入生产数据；后端 API 未修改。
+- 下一步与阻点：刷新节点组页面查看新配色。无阻点。
+
+## 2026-12-17 节点组选择样式统一
+
+- 当前目标与完成状态：按截图修正节点组页选中和未选中状态；左侧节点组卡片与右侧节点卡片现在使用相同配色，已完成前端构建、线上部署和浏览器渲染核验。
+- 文件变更：`frontend/src/pages/AdminNodeGroupsPage.vue` 为节点卡片绑定 `selected` 样式，统一选中浅蓝底/蓝边/深色字与未选中深色底/白字；修正左侧选中卡片和上游标题被全局按钮样式覆盖后文字对比度不足的问题。更新 `docs/TASK_STATE.md`。
+- 关键命令：`docker compose -f compose.yaml build web`、`docker compose -f compose.yaml up -d --no-deps web`、临时 Playwright 容器对生产前端资源和模拟只读 API 做 computed style/勾选切换验证、`curl` 检查页面和 `/health`、`docker inspect`、`git diff --check`；均从 `/srv/projects/subscription-manager` 执行。
+- Docker/容器状态：仅 `web` 更新为 `fce3faca4b80`，running；`app` 仍为 `6efdafb549eb`，`subconverter`、Mongo、Redis、Caddy 容器 ID 未变化且 running。Playwright 验证容器已通过 `--rm` 退出。
+- API/界面状态：前端 `vue-tsc -b && vite build` 通过；生产 `/admin/node-groups` 返回新资源 `/assets/index-1Tc7UIur.js`、`/assets/index-VqHLEiUL.css`，`/health` HTTP 200。浏览器 computed style：左侧及节点卡片选中均为 `rgb(239,246,255)` 背景、`rgb(37,99,235)` 边框、`rgb(15,23,42)` 文字；未选中均为 `rgb(17,24,39)` 背景、白字；点击未选节点后选中数增加。验证中 API 全部被模拟拦截，未写入生产数据，后端 API 未修改。
+- 下一步与阻点：刷新节点组页面查看样式。无阻点。
+
+## 2026-12-17 节点组页面上游节点列表折叠
+
+- 当前目标与完成状态：节点组编辑区按上游折叠节点列表，方便多个上游时切换和选择；已完成前端实现、构建和线上部署。
+- 文件变更：`frontend/src/pages/AdminNodeGroupsPage.vue` 增加每个上游的展开/收起按钮、已选/总数、全部展开/全部收起；搜索时临时展开匹配上游，清除搜索后恢复折叠状态；刷新数据时保留仍存在上游的折叠状态。更新 `docs/TASK_STATE.md`。
+- 关键命令：`docker compose -f compose.yaml build web`、`docker compose -f compose.yaml up -d --no-deps web`、`curl` 检查节点组页面和 `/health`、`docker inspect`、新前端容器内检查 JS 资源、`git diff --check`；均在 `/srv/projects/subscription-manager` 执行。
+- Docker/容器状态：仅 `web` 替换为 `b04b32cf1055` 且 running；`app` 保持 `6efdafb549eb`，`subconverter`、Mongo、Redis、Caddy 容器 ID 均未变化且 running。
+- API/界面状态：前端 `vue-tsc -b && vite build` 通过；生产 `/admin/node-groups` 返回新资源 `/assets/index-B7MO51qt.js` 和 `/assets/index-Dn5ay0SJ.css`，JS 包含“全部收起”功能文字；`/health` HTTP 200；未修改后端 API、节点组数据或选中状态，未执行生产写入测试。
+- 下一步与阻点：刷新节点组页面查看每个上游标题上的折叠按钮。无阻点。
+
+## 2026-12-17 节点组前后端部署与线上核验
+
+- 当前目标与完成状态：解决“前端还没看到变化”。确认线上 `app`、`web` 仍运行旧镜像后，已构建并部署本轮节点组功能；新前端资源和后端均已上线，默认组迁移成功。
+- 文件变更：本轮仅更新 `docs/TASK_STATE.md`；部署使用上一节列出的节点组后端和前端代码，无额外业务代码修改。
+- 关键命令：`docker compose -f compose.yaml ps`、`docker inspect`、生产数据库/Redis 只读核对、`docker compose -f compose.yaml build app web`、`docker compose -f compose.yaml up -d --no-deps app web`、`curl` 检查 `/health`、`/admin/node-groups` 和 `/api/admin/node-groups`、`docker logs`、新前端容器内检查 JS 资源、`git diff --check`。开发、构建、部署均在用户指定的 `/srv/projects/subscription-manager` 执行。
+- 部署前数据核对：Mongo 中 91 个候选节点、87 个已选节点；Redis 已发布 87 个节点，版本 `26.9.7`，摘要有效，87 个已选节点与发布内容逐一匹配。部署前无节点组，现有 11 个用户、29 个兑换码。
+- Docker/容器状态：`app` 已替换为 `6efdafb549eb`，`web` 已替换为 `90062ffe86cd`，均 running；`subconverter`、`shared-mongo`、`shared-redis`、`gateway-caddy` 容器 ID 未变化，均 running。
+- API/界面状态：线上 `/health` HTTP 200，Mongo/Redis connected；`/admin/node-groups` HTTP 200，返回新资源 `/assets/index-D5pYZG7D.js` 和 `/assets/index-DfhS0EoL.css`，新 JS 包含“节点组”界面文字；未登录访问 `/api/admin/node-groups` 返回 401，管理接口鉴权生效。数据库核验：已创建不可删除的默认组，包含 87 个节点、版本 `26.9.7`；11/11 用户和 29/29 兑换码均已归属默认组，缺少分组字段数为 0。生产环境未执行管理端写入或真实订阅请求测试。
+- 下一步与阻点：管理员重新登录并刷新管理页面，确认左侧“节点组”入口。后端重启导致内存登录会话失效。创建企业组并分配节点后，再分配用户或生成对应组的兑换码；手动重新发布全局节点池会清空全部组节点，需重新分组。当前无部署阻点。
+
+## 2026-12-17 节点组分类与兑换码分组（代码实现，未部署）
+
+- 当前目标与完成状态：按讨论结果实现独立的节点组分类。默认组为不可删除的真实节点组，不自动包含全局节点池全部节点；用户订阅按 token 定位用户节点组，从该组保存的节点清单生成客户端模板。代码实现与构建检查完成，未部署到线上容器。
+- 文件变更：后端新增 `backend/src/services/node-groups.ts`、`backend/src/routes/node-groups.ts`；修改 `backend/src/lib/db.ts`、`backend/src/lib/runtime-settings.ts`、`backend/src/lib/subscription-template-cache.ts`、`backend/src/index.ts`、`backend/src/routes/auth.ts`、`backend/src/routes/stage2.ts`、`backend/src/routes/stage4.ts`、`backend/src/services/node-pool-publisher.ts`。前端新增 `frontend/src/pages/AdminNodeGroupsPage.vue`；修改管理菜单、路由、节点筛选页、用户页、授权码页和系统设置页；同步更新本文件。
+- 关键实现：启动时创建默认组并为缺少分组字段的现有用户、兑换码补默认组；若现有已发布 Redis 节点池与已选节点吻合，则以现有已选节点初始化默认组。每次全局节点池重新发布时清空全部组成员并递增组修订号。管理员先筛选 Redis 池，再从其已发布节点为各组选择成员；同一节点可入多个组。组内节点以组文档为订阅来源，模板缓存键包含全局版本、组 ID、组修订号和客户端格式。组不存在、未配置或版本不匹配时返回 503，不回退到别组。兑换码带节点组，成功兑换覆盖用户当前组；旧兑换码补为默认组。自动上游刷新启动入口已关闭，运行设置读取/写入的自动刷新间隔固定为 0。
+- 关键命令：`docker build --target build -t subscription-manager-node-groups-backend-check:local backend`；`docker build --target build -t subscription-manager-node-groups-frontend-check:local frontend`；`docker run --rm subscription-manager-node-groups-backend-check:local npm run lint`；`git diff --check`；`docker ps`。这些开发、构建与检查均在用户确认的 `/srv/projects/subscription-manager` 执行。
+- Docker/容器状态：仅创建隔离的本地检查镜像和已退出的 `--rm` lint 容器；现有生产 app、web、subconverter、Mongo、Redis、Caddy 均未重建或重启。
+- API/界面状态：前后端 TypeScript 构建通过，前端 Vite 构建通过，后端 ESLint 通过，`git diff --check` 通过；新增节点组管理 API/UI 和用户、兑换码分组字段。未连接生产数据库做写入测试，未部署新版服务，因此线上 API/页面仍为旧版；本轮未做真实接口或浏览器交互验证。
+- 下一步与阻点：在隔离环境验证“上游刷新→筛选→各组分配→不同用户订阅隔离→兑换码切组”完整链路后，再安排部署。上线后管理员需确认默认组及企业组成员；刷新/筛选后所有组会待配置，在重新分组前该组用户订阅返回 503。无代码构建阻点。
+
 ## 2026-09-27 后续：用户确认重启后端，统计修复已部署
 
 - 目标与完成状态：用户明确要求重启后端查看成果；已构建并替换生产 app，统计修复上线。

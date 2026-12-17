@@ -4,7 +4,7 @@ import { z } from "zod";
 import { env } from "../config/env.js";
 import { redis } from "../lib/redis.js";
 import { getRuntimeSettings } from "../lib/runtime-settings.js";
-import { subAccessLogsCol, usersCol } from "../lib/db.js";
+import { nodeGroupsCol, subAccessLogsCol, usersCol } from "../lib/db.js";
 import { syncUserLifecycle } from "../services/user-lifecycle.js";
 import { formatShanghaiDate } from "../lib/shanghai-date.js";
 import {
@@ -18,13 +18,11 @@ import {
   countNodeProtocols,
   maskToken
 } from "../lib/subscription-conversion.js";
-import { getNodePoolCacheSnapshot, triggerNodePoolCacheRecovery } from "../lib/node-pool.js";
-import { getSubscriptionTemplate, triggerSubscriptionTemplateRecovery } from "../lib/subscription-template-cache.js";
+import { getNodeGroupTemplate, warmNodeGroupTemplate } from "../lib/subscription-template-cache.js";
+import { nodeGroupText } from "../services/node-groups.js";
 import { getCurrentSubVersion } from "../services/subscription-version.js";
-import { getUpstreamBatchState, setCacheStepState } from "../lib/upstream-batch-state.js";
 
 const router = Router();
-const CACHE_WAIT_POLL_MS = 250;
 const MAX_SUB_ACCESS_LOGS = 1000;
 
 const targetSchema = z.string().trim().min(1).max(32).optional();
@@ -56,7 +54,7 @@ function normalizeSubscriptionFilenameTemplate(template: string) {
 
 function buildSubscriptionFilename(
   template: string,
-  params: { username: string; target: string; expire: string; version: string }
+  params: { username: string; nodeGroup: string; target: string; expire: string; version: string }
 ) {
   const username = String(params.username || "").trim();
   const normalizedTemplate = normalizeSubscriptionFilenameTemplate(template);
@@ -66,6 +64,7 @@ function buildSubscriptionFilename(
   }
   const replaced = String(normalizedTemplate || fallback)
     .replace(/\{\{username\}\}/gi, username)
+    .replace(/\{\{node_group\}\}/gi, params.nodeGroup)
     .replace(/\{\{target\}\}/gi, params.target)
     .replace(/\{\{expire\}\}/gi, params.expire)
     .replace(/\{\{version\}\}/gi, params.version);
@@ -188,104 +187,6 @@ function headerUtf8(value: string) {
   return Buffer.from(value, "utf8").toString("latin1");
 }
 
-function logSubscriptionWait(level: "log" | "warn" | "error", message: string, meta: Record<string, unknown> = {}) {
-  const payload = { scope: "subscription-wait", ...meta };
-  const line = `[sub-wait] ${message} ${JSON.stringify(payload)}`;
-  if (level === "warn") {
-    console.warn(line);
-    return;
-  }
-  if (level === "error") {
-    console.error(line);
-    return;
-  }
-  console.log(line);
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
-
-async function waitForNodePoolCache(version: string, timeoutMs: number) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt <= timeoutMs) {
-    const snapshot = await getNodePoolCacheSnapshot(version);
-    if (snapshot?.text) {
-      return snapshot;
-    }
-    await sleep(CACHE_WAIT_POLL_MS);
-  }
-  logSubscriptionWait("warn", "node pool wait timed out", { version, timeoutMs });
-  return null;
-}
-
-async function waitForSubscriptionTemplate(version: string, target: string, timeoutMs: number) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt <= timeoutMs) {
-    const template = await getSubscriptionTemplate(version, target);
-    if (template) {
-      return template;
-    }
-    await sleep(CACHE_WAIT_POLL_MS);
-  }
-  logSubscriptionWait("warn", "template wait timed out", { version, target, timeoutMs });
-  return null;
-}
-
-async function healNodePoolStateIfCached(version: string, snapshot: { nodeCount: number } | null) {
-  if (!snapshot) return;
-  const batchState = await getUpstreamBatchState();
-  if (batchState.redisNodePool.status !== "failed" && batchState.mongoNodePool.status !== "failed") {
-    return;
-  }
-  logSubscriptionWait("log", "node pool self-check restored from cache", {
-    version,
-    nodeCount: snapshot.nodeCount
-  });
-  await setCacheStepState("mongoNodePool", {
-    status: "ready",
-    ready: true,
-    total: 0,
-    success: 0,
-    nodeCount: snapshot.nodeCount,
-    version,
-    message: "mongo node pool ready"
-  });
-  await setCacheStepState("redisNodePool", {
-    status: "ready",
-    ready: true,
-    total: 0,
-    success: 0,
-    nodeCount: snapshot.nodeCount,
-    version,
-    message: "redis node pool ready"
-  });
-}
-
-async function healTemplateStateIfCached(version: string, target: string, template: string | null) {
-  if (!template) return;
-  const batchState = await getUpstreamBatchState();
-  if (batchState.template.status !== "failed" && batchState.phase !== "failed") {
-    return;
-  }
-  logSubscriptionWait("log", "template self-check restored from cache", {
-    version,
-    target,
-    bytes: template.length
-  });
-  await setCacheStepState("template", {
-    status: "ready",
-    ready: true,
-    total: 1,
-    success: 1,
-    nodeCount: batchState.template.nodeCount,
-    version,
-    message: "template cache ready"
-  });
-}
-
 async function writeAccessLog(params: {
   userId: string | null;
   username: string | null;
@@ -383,8 +284,6 @@ router.get("/sub/:token", async (req, res) => {
   const settings = await getRuntimeSettings();
   const target = targetParsed.success ? targetParsed.data || settings.converter_default_target || "clash" : settings.converter_default_target || "clash";
   const subVersion = await getCurrentSubVersion();
-  const nodePoolWaitMs = Math.max(0, Number(settings.sub_wait_node_pool_ms) || 0);
-  const templateWaitMs = Math.max(nodePoolWaitMs, Number(settings.sub_wait_template_ms) || 0);
 
   const now = new Date();
   const user = await usersCol().findOne({ sub_token: token });
@@ -403,6 +302,9 @@ router.get("/sub/:token", async (req, res) => {
   }
 
   const syncedUser = await syncUserLifecycle(user);
+  const group = syncedUser.node_group_id
+    ? await nodeGroupsCol().findOne({ _id: syncedUser.node_group_id })
+    : null;
   const responseHeaders = (
     response: import("express").Response,
     filename: string,
@@ -427,6 +329,7 @@ router.get("/sub/:token", async (req, res) => {
     settings.subscription_filename_template || "{{username}}_云域数字",
     {
       username: syncedUser.username || "",
+      nodeGroup: group?.name || "未分组",
       target: responseTarget,
       expire: formatSubscriptionExpireDate(syncedUser),
       version: String(subVersion.version)
@@ -532,21 +435,8 @@ router.get("/sub/:token", async (req, res) => {
     return res.status(429).type("text/plain; charset=utf-8").send("too many subscription requests");
   }
 
-  const isTemplateTarget = target === "clash" || target === "mihomo";
-  let nodePoolSnapshot = await getNodePoolCacheSnapshot(subVersion.version);
-  await healNodePoolStateIfCached(subVersion.version, nodePoolSnapshot);
-  if (!nodePoolSnapshot?.text) {
-    if (isTemplateTarget) {
-      void triggerSubscriptionTemplateRecovery(subVersion.version, target);
-      nodePoolSnapshot = await waitForNodePoolCache(subVersion.version, templateWaitMs);
-    } else {
-      void triggerNodePoolCacheRecovery(subVersion.version);
-      nodePoolSnapshot = await waitForNodePoolCache(subVersion.version, nodePoolWaitMs);
-    }
-  }
-
-  const nodePoolText = nodePoolSnapshot?.text || "";
-  if (!nodePoolText) {
+  const nodePoolText = group?.pool_version === subVersion.version ? nodeGroupText(group) : "";
+  if (!group || !nodePoolText) {
     logAccessAfterResponse(res, {
       userId: String(syncedUser._id),
       username: syncedUser.username,
@@ -555,14 +445,29 @@ router.get("/sub/:token", async (req, res) => {
       ip,
       statusCode: 503,
       success: false,
-      message: isTemplateTarget ? "subscription template recovery timed out" : "node pool cache recovery timed out"
+      message: "node group is not configured"
     }, startedAt);
     return res
       .status(503)
       .setHeader("Retry-After", "3")
       .type("text/plain; charset=utf-8")
-      .send(isTemplateTarget ? "subscription template is recovering, please retry later" : "node pool cache is recovering, please retry later");
+      .send("node group is not configured, please retry later");
   }
+
+  const groupId = group._id!.toHexString();
+  const isAssignmentCurrent = async () => {
+    const [currentUser, currentGroup, currentVersion] = await Promise.all([
+      usersCol().findOne({ _id: syncedUser._id }),
+      nodeGroupsCol().findOne({ _id: group._id }),
+      getCurrentSubVersion()
+    ]);
+    return currentUser?.node_group_id?.toHexString() === groupId
+      && currentGroup?.revision === group.revision
+      && currentGroup.pool_version === subVersion.version
+      && currentVersion.version === subVersion.version;
+  };
+  const changedResponse = () => res.status(503).setHeader("Retry-After", "3")
+    .type("text/plain; charset=utf-8").send("node group changed, please retry later");
 
   if (target === "shadowrocket") {
     const expireDate = formatSubscriptionExpireDate(syncedUser);
@@ -595,12 +500,14 @@ router.get("/sub/:token", async (req, res) => {
       success: true,
       message: `ok nodes=${countNodeProtocols(nodePoolText)} shadowrocket=direct`
     }, startedAt);
+    if (!await isAssignmentCurrent()) return changedResponse();
     return responseHeaders(
       res.status(200),
       buildSubscriptionFilename(
         settings.subscription_filename_template || "{{username}}_云域数字",
         {
           username: syncedUser.username,
+          nodeGroup: group.name,
           target,
           expire: expireDate,
           version: String(subVersion.version)
@@ -642,6 +549,7 @@ router.get("/sub/:token", async (req, res) => {
       success: true,
       message: `ok nodes=${countNodeProtocols(nodePoolText)} ss=raw`
     }, startedAt);
+    if (!await isAssignmentCurrent()) return changedResponse();
     return responseHeaders(
       res.status(200),
       responseFilename(),
@@ -653,17 +561,19 @@ router.get("/sub/:token", async (req, res) => {
     settings.subscription_filename_template || "{{username}}_云域数字",
     {
       username: syncedUser.username,
+      nodeGroup: group.name,
       target,
       expire: formatSubscriptionExpireDate(syncedUser),
       version: String(subVersion.version)
     }
   );
 
-  let template = await getSubscriptionTemplate(subVersion.version, target);
-  await healTemplateStateIfCached(subVersion.version, target, template);
+  let template = await getNodeGroupTemplate(subVersion.version, groupId, group.revision, target);
   if (!template) {
-    void triggerSubscriptionTemplateRecovery(subVersion.version, target);
-    template = await waitForSubscriptionTemplate(subVersion.version, target, templateWaitMs);
+    template = await warmNodeGroupTemplate(subVersion.version, groupId, group.revision, target, nodePoolText).catch((error) => {
+      console.error("node group template conversion failed", { groupId, target, error });
+      return null;
+    });
   }
   if (!template) {
     logAccessAfterResponse(res, {
@@ -683,6 +593,8 @@ router.get("/sub/:token", async (req, res) => {
       .send("subscription template is recovering, please retry later");
   }
 
+  if (!await isAssignmentCurrent()) return changedResponse();
+
   const expireDate = formatSubscriptionExpireDate(syncedUser);
   const responseText = (target === "clash" || target === "mihomo")
     ? insertClashSubscriptionInfoGroup(
@@ -698,7 +610,7 @@ router.get("/sub/:token", async (req, res) => {
     ip,
     statusCode: 200,
     success: true,
-    message: `ok nodes=${countNodeProtocols(nodePoolText)} template=redis`
+    message: `ok nodes=${countNodeProtocols(nodePoolText)} group=${groupId}`
   }, startedAt);
   const userInfoHeader = buildSubscriptionUserInfo(syncedUser);
   const response = res

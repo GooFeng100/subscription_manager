@@ -10,10 +10,11 @@ import stage4Router from "./routes/stage4.js";
 import stage6Router from "./routes/stage6.js";
 import stage7Router from "./routes/stage7.js";
 import nodePoolFilterRouter from "./routes/node-pool-filter.js";
+import nodeGroupsRouter from "./routes/node-groups.js";
 import { ensureDefaultAdmin } from "./services/admin-seed.js";
 import { boolFromEnv } from "./lib/utils.js";
 import { getRuntimeSettings } from "./lib/runtime-settings.js";
-import { startUpstreamAutoPolling } from "./services/upstream-poller.js";
+import { ensureDefaultNodeGroup } from "./services/node-groups.js";
 import { startActivationCodeExpiryJob } from "./services/activation-code-expiry.js";
 import { recoverSubscriptionCaches } from "./lib/subscription-template-cache.js";
 import { getCurrentSubVersion } from "./services/subscription-version.js";
@@ -21,6 +22,7 @@ import { getCurrentSubVersion } from "./services/subscription-version.js";
 async function bootstrap() {
   await connectDb();
   await ensureIndexes();
+  await ensureDefaultNodeGroup();
   await ensureDefaultAdmin();
   await redis.ping();
 
@@ -88,6 +90,7 @@ async function bootstrap() {
   app.use("/api", stage6Router);
   app.use("/api", stage7Router);
   app.use("/api", nodePoolFilterRouter);
+  app.use("/api", nodeGroupsRouter);
   app.use("/", stage4Router);
 
   app.listen(env.PORT, "0.0.0.0", () => {
@@ -100,7 +103,6 @@ async function bootstrap() {
     });
   });
 
-  startUpstreamAutoPolling();
   startActivationCodeExpiryJob();
 }
 

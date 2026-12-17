@@ -8,6 +8,7 @@ import {
   activationCodesCol,
   renewalLogsCol,
   adminsCol,
+  nodeGroupsCol,
   usersCol,
   type ActivationCodeDoc,
   type ActivationCodeMode,
@@ -17,6 +18,8 @@ import { requireAdmin, requireUser } from "../middleware/require-role.js";
 import { generateSubToken } from "../lib/utils.js";
 import { deriveUserStatus, resolveDisableAfterForWrite, syncUserLifecycle } from "../services/user-lifecycle.js";
 import { expireFixedActivationCodes } from "../services/activation-code-expiry.js";
+import { getDefaultNodeGroup } from "../services/node-groups.js";
+import { getCurrentSubVersion } from "../services/subscription-version.js";
 import {
   addShanghaiDays,
   compareDateStrings,
@@ -37,6 +40,7 @@ const updateUserStatusSchema = z.object({
 });
 
 const updateUserSchema = z.object({
+  nodeGroupId: z.string().regex(/^[a-f\d]{24}$/iu).optional(),
   password: z.string().min(8).max(128).optional(),
   contact: z.string().trim().max(120).optional().nullable(),
   expire_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
@@ -44,6 +48,7 @@ const updateUserSchema = z.object({
 });
 
 const createUserSchema = z.object({
+  nodeGroupId: z.string().regex(/^[a-f\d]{24}$/iu).optional(),
   username: z.string().min(8).max(64).regex(/^[A-Za-z][A-Za-z0-9]*$/),
   password: z.string().min(8).max(128),
   contact: z.string().trim().max(120).optional().nullable(),
@@ -52,6 +57,7 @@ const createUserSchema = z.object({
 });
 
 const createCodeSchema = z.object({
+  nodeGroupId: z.string().regex(/^[a-f\d]{24}$/iu).optional(),
   count: z.coerce.number().int().min(1).max(100).default(1),
   mode: z.enum(["add_days", "fixed_expire_date"]).optional(),
   days: z.coerce.number().int().min(1).max(3650).optional(),
@@ -69,6 +75,7 @@ const codeFilterSchema = z.object({
 });
 
 const updateCodeSchema = z.object({
+  nodeGroupId: z.string().regex(/^[a-f\d]{24}$/iu).optional(),
   mode: z.enum(["add_days", "fixed_expire_date"]).optional(),
   days: z.coerce.number().int().min(1).max(3650).optional(),
   durationDays: z.coerce.number().int().min(1).max(3650).optional(),
@@ -163,10 +170,12 @@ function buildActivationCodeDocs(
   rule: { mode: ActivationCodeMode; durationDays: number; fixedExpireDate: string | null },
   graceDays: number,
   note: string | null,
+  nodeGroupId: ObjectId,
   createdAt: Date
 ) : ActivationCodeInsertDoc[] {
   return codes.map((code) => ({
     code,
+    node_group_id: nodeGroupId,
     mode: rule.mode,
     duration_days: rule.durationDays,
     fixed_expire_date: rule.fixedExpireDate,
@@ -262,11 +271,12 @@ async function insertActivationCodesWithRetry(
   rule: { mode: ActivationCodeMode; durationDays: number; fixedExpireDate: string | null },
   graceDays: number,
   note: string | null,
+  nodeGroupId: ObjectId,
   attempt = 0
 ): Promise<ActivationCodeInsertDoc[]> {
   const codes = await generateUniqueActivationCodes(count);
   const now = new Date();
-  const docs = buildActivationCodeDocs(codes, rule, graceDays, note, now);
+  const docs = buildActivationCodeDocs(codes, rule, graceDays, note, nodeGroupId, now);
 
   try {
     await activationCodesCol().insertMany(docs, { ordered: false });
@@ -290,7 +300,7 @@ async function insertActivationCodesWithRetry(
       throw error;
     }
 
-    const retryDocs: ActivationCodeInsertDoc[] = await insertActivationCodesWithRetry(remaining, rule, graceDays, note, attempt + 1);
+    const retryDocs: ActivationCodeInsertDoc[] = await insertActivationCodesWithRetry(remaining, rule, graceDays, note, nodeGroupId, attempt + 1);
     return [...insertedDocs, ...retryDocs];
   }
 }
@@ -372,6 +382,7 @@ function activationCodeView(doc: ActivationCodeDoc) {
   return {
     id: String(doc._id),
     code: doc.code,
+    nodeGroupId: doc.node_group_id?.toHexString() || null,
     mode,
     days: doc.duration_days,
     duration_days: doc.duration_days,
@@ -417,6 +428,7 @@ function userSafeView(user: UserDoc & { _id: ObjectId }) {
   return {
     id: String(user._id),
     username: user.username,
+    nodeGroupId: user.node_group_id?.toHexString() || null,
     contact: user.contact ?? null,
     note: user.note ?? null,
     status: user.status,
@@ -536,6 +548,10 @@ router.post("/admin/users", requireAdmin, async (req, res) => {
   }
 
   const trimmedUsername = parsed.data.username.trim();
+  const nodeGroup = parsed.data.nodeGroupId
+    ? await nodeGroupsCol().findOne({ _id: new ObjectId(parsed.data.nodeGroupId) })
+    : await getDefaultNodeGroup();
+  if (!nodeGroup) return res.status(400).json({ message: "节点组不存在" });
   if (isReservedAdminUsername(trimmedUsername)) {
     return res.status(409).json({ message: "Username already exists" });
   }
@@ -561,6 +577,7 @@ router.post("/admin/users", requireAdmin, async (req, res) => {
     contact: (parsed.data.contact ?? "").trim() || null,
     note: (parsed.data.note ?? "").trim() || null,
     sub_token: subToken,
+    node_group_id: nodeGroup._id,
     status,
     expire_at: expireAt,
     disable_after: disableAfter,
@@ -592,6 +609,13 @@ router.patch("/admin/users/:userId", requireAdmin, async (req, res) => {
 
   const now = new Date();
   const update: Partial<UserDoc> & { updated_at: Date } = { updated_at: now };
+  if (parsed.data.nodeGroupId) {
+    const groupId = new ObjectId(parsed.data.nodeGroupId);
+    if (!await nodeGroupsCol().findOne({ _id: groupId })) {
+      return res.status(400).json({ message: "节点组不存在" });
+    }
+    update.node_group_id = groupId;
+  }
   if (parsed.data.contact !== undefined) {
     const v = (parsed.data.contact ?? "").trim();
     update.contact = v ? v : null;
@@ -692,15 +716,21 @@ router.post("/admin/codes", requireAdmin, async (req, res) => {
   if (!rule.ok) {
     return res.status(400).json({ message: rule.message });
   }
+  const nodeGroup = parsed.data.nodeGroupId
+    ? await nodeGroupsCol().findOne({ _id: new ObjectId(parsed.data.nodeGroupId) })
+    : await getDefaultNodeGroup();
+  if (!nodeGroup?._id) return res.status(400).json({ message: "节点组不存在" });
   const docs = await insertActivationCodesWithRetry(
     parsed.data.count,
     { mode: rule.mode, durationDays: rule.durationDays, fixedExpireDate: rule.fixedExpireDate },
     parsed.data.graceDays,
-    parsed.data.note || null
+    parsed.data.note || null,
+    nodeGroup._id
   );
   return res.status(201).json({
     items: docs.map((d) => ({
       code: d.code,
+      nodeGroupId: d.node_group_id?.toHexString() || null,
       mode: d.mode,
       days: d.duration_days,
       duration_days: d.duration_days,
@@ -809,6 +839,13 @@ router.patch("/admin/codes/:id", requireAdmin, async (req, res) => {
     fixed_expire_date: rule.fixedExpireDate,
     updated_at: now
   };
+  if (parsed.data.nodeGroupId) {
+    const groupId = new ObjectId(parsed.data.nodeGroupId);
+    if (!await nodeGroupsCol().findOne({ _id: groupId })) {
+      return res.status(400).json({ message: "节点组不存在" });
+    }
+    update.node_group_id = groupId;
+  }
   if (parsed.data.graceDays !== undefined) {
     update.grace_days = parsed.data.graceDays;
   }
@@ -875,10 +912,23 @@ router.post("/redeem", requireUser, async (req, res) => {
   }
 
   const now = new Date();
+  const availableCode = await activationCodesCol().findOne({ code: parsed.data.code, status: "unused" });
+  if (!availableCode) return res.status(409).json({ message: "Code invalid or already used" });
+  const nodeGroupId = availableCode.node_group_id || (await getDefaultNodeGroup())._id;
+  const targetGroup = await nodeGroupsCol().findOne({ _id: nodeGroupId });
+  const version = (await getCurrentSubVersion()).version;
+  if (!targetGroup?.nodes.length || targetGroup.pool_version !== version) {
+    return res.status(409).json({ message: "该兑换码的节点组尚未配置，暂不能兑换" });
+  }
+  const { mode, expireDate, nextExpireAt } = computeRedeemExpireAt(user.expire_at, availableCode, now);
+  const effectiveDisableAfter = (await resolveDisableAfterForWrite(nextExpireAt, availableCode.grace_days, now))
+    ?? addDays(atStartOfDay(nextExpireAt), availableCode.grace_days);
   const codeDoc = await activationCodesCol().findOneAndUpdate(
     {
       code: parsed.data.code,
       status: "unused",
+      node_group_id: nodeGroupId,
+      updated_at: availableCode.updated_at,
       $or: [
         { mode: { $ne: "fixed_expire_date" } },
         { fixed_expire_date: { $gte: todayShanghaiDate(now) } }
@@ -900,22 +950,28 @@ router.post("/redeem", requireUser, async (req, res) => {
     return res.status(409).json({ message: "Code invalid or already used" });
   }
 
-  const { mode, expireDate, nextExpireAt } = computeRedeemExpireAt(user.expire_at, codeDoc, now);
-  const effectiveDisableAfter = (await resolveDisableAfterForWrite(nextExpireAt, codeDoc.grace_days, now))
-    ?? addDays(atStartOfDay(nextExpireAt), codeDoc.grace_days);
-
-  await usersCol().updateOne(
-    { _id: userId },
-    {
-      $set: {
-        status: "active",
-        expire_at: nextExpireAt,
-        disable_after: effectiveDisableAfter,
-        sub_token: user.sub_token || generateSubToken(),
-        updated_at: now
+  try {
+    const updatedUser = await usersCol().updateOne(
+      { _id: userId },
+      {
+        $set: {
+          status: "active",
+          expire_at: nextExpireAt,
+          disable_after: effectiveDisableAfter,
+          sub_token: user.sub_token || generateSubToken(),
+          node_group_id: nodeGroupId,
+          updated_at: now
+        }
       }
-    }
-  );
+    );
+    if (!updatedUser.matchedCount) throw new Error("user disappeared during redemption");
+  } catch (error) {
+    await activationCodesCol().updateOne(
+      { _id: codeDoc._id, status: "used", used_by_user_id: userId, used_at: now },
+      { $set: { status: "unused", used_by_user_id: null, used_by_username: null, used_at: null, updated_at: new Date() } }
+    );
+    throw error;
+  }
 
   await activationCodesCol().updateOne(
     { _id: codeDoc._id },

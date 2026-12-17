@@ -86,16 +86,16 @@
         <label><span class="label-title">订阅文件名模板 <em class="req">*</em></span>
           <input id="settings-subscription-filename-template" name="settingsSubscriptionFilenameTemplate" v-model="form.subscription_filename_template" placeholder="{{username}}_云域数字" :class="{ 'is-error': !!fieldError.subscription_filename_template }" @focus="clearFieldError('subscription_filename_template')" />
           <small v-if="fieldError.subscription_filename_template" class="error-text">{{ fieldError.subscription_filename_template }}</small>
-          <small>可用占位符：<code v-pre>{{username}}</code>、<code v-pre>{{target}}</code>、<code v-pre>{{expire}}</code>、<code v-pre>{{version}}</code>。例如 <code v-pre>{{username}}_云域数字</code>。</small>
+          <small>可用占位符：<code v-pre>{{username}}</code>、<code v-pre>{{node_group}}</code>（节点组）、<code v-pre>{{target}}</code>、<code v-pre>{{expire}}</code>、<code v-pre>{{version}}</code>。例如 <code v-pre>{{username}}_{{node_group}}_云域数字</code>。</small>
         </label>
         <label><span class="label-title">自动轮询间隔（分钟） <em class="req">*</em></span>
-          <input id="settings-upstream-poll-interval" name="settingsUpstreamPollInterval" v-model.number="form.upstream_poll_interval_minutes" type="number" min="0" :class="{ 'is-error': !!fieldError.upstream_poll_interval_minutes }" @focus="clearFieldError('upstream_poll_interval_minutes')" />
+          <input id="settings-upstream-poll-interval" name="settingsUpstreamPollInterval" :value="0" type="number" readonly class="readonly" />
           <small v-if="fieldError.upstream_poll_interval_minutes" class="error-text">{{ fieldError.upstream_poll_interval_minutes }}</small>
-          <small>0 表示关闭自动轮询；大于 0 时，后台会按该间隔自动执行一次“全部测试”。</small>
+          <small>节点组需要管理员在上游刷新后重新分配，自动刷新暂时关闭。</small>
         </label>
       </div>
       <div class="panel-note">
-        系统会先由后端拉取、识别、解码并合并上游订阅，再交给本地 subconverter 转换为客户端配置。上游抓取的 User-Agent 会根据每条上游的类型自动选择；默认分流规则会通过 subconverter 的 config 参数传入，用于生成 Clash 等客户端的策略组和规则。文件名模板会用于 subconverter 的 <code>filename</code> 参数，并尽量保留你设置的命名风格。
+        系统会先由后端拉取、识别、解码并合并上游订阅，再交给本地 subconverter 转换为客户端配置。上游抓取的 User-Agent 会根据每条上游的类型自动选择；默认分流规则会通过 subconverter 的 config 参数传入，用于生成 Clash 等客户端的策略组和规则。订阅下载时，文件名按模板中的用户、节点组等字段生成。
       </div>
     </section>
 

@@ -10,6 +10,7 @@ export type UserDoc = {
   contact?: string | null;
   note?: string | null;
   sub_token: string | null;
+  node_group_id?: ObjectId;
   status: UserStatus;
   expire_at: Date | null;
   disable_after: Date | null;
@@ -46,6 +47,7 @@ export type ActivationCodeMode = "add_days" | "fixed_expire_date";
 export type ActivationCodeDoc = {
   _id?: ObjectId;
   code: string;
+  node_group_id?: ObjectId;
   mode?: ActivationCodeMode;
   duration_days: number;
   fixed_expire_date?: string | null;
@@ -115,6 +117,17 @@ export type NodePoolEntryDoc = {
   upstream_order: number;
   node_order: number;
   created_at: Date;
+};
+
+export type NodeGroupDoc = {
+  _id?: ObjectId;
+  name: string;
+  is_default: boolean;
+  nodes: Array<{ entry_id: ObjectId; uri: string }>;
+  pool_version: string | null;
+  revision: number;
+  created_at: Date;
+  updated_at: Date;
 };
 
 export type SubAccessLogDoc = {
@@ -195,6 +208,10 @@ export function nodePoolEntriesCol() {
   return getDb().collection<NodePoolEntryDoc>("node_pool_entries");
 }
 
+export function nodeGroupsCol() {
+  return getDb().collection<NodeGroupDoc>("node_groups");
+}
+
 export function subAccessLogsCol() {
   return getDb().collection<SubAccessLogDoc>("sub_access_logs");
 }
@@ -209,6 +226,7 @@ export function systemStateCol() {
 
 export async function ensureIndexes() {
   await usersCol().createIndex({ username: 1 }, { unique: true });
+  await usersCol().createIndex({ node_group_id: 1 });
   const userIndexes = await usersCol().indexes();
   const legacySubTokenIndex = userIndexes.find((idx) => idx.name === "sub_token_1");
   if (legacySubTokenIndex && !legacySubTokenIndex.partialFilterExpression) {
@@ -226,6 +244,7 @@ export async function ensureIndexes() {
   await authLogsCol().createIndex({ created_at: 1 });
   await authLogsCol().createIndex({ username: 1, created_at: 1 });
   await activationCodesCol().createIndex({ code: 1 }, { unique: true });
+  await activationCodesCol().createIndex({ node_group_id: 1, status: 1 });
   await activationCodesCol().createIndex({ status: 1, created_at: -1 });
   await activationCodesCol().createIndex({ status: 1, mode: 1, fixed_expire_date: 1 });
   await renewalLogsCol().createIndex({ user_id: 1, created_at: -1 });
@@ -235,6 +254,8 @@ export async function ensureIndexes() {
   await nodePoolEntriesCol().createIndex({ upstream_order: 1, node_order: 1 });
   await nodePoolEntriesCol().createIndex({ upstream_id: 1, node_order: 1 });
   await nodePoolEntriesCol().createIndex({ selected: 1, upstream_order: 1, node_order: 1 });
+  await nodeGroupsCol().createIndex({ name: 1 }, { unique: true });
+  await nodeGroupsCol().createIndex({ is_default: 1 }, { unique: true, partialFilterExpression: { is_default: true } });
   await subAccessLogsCol().createIndex({ token: 1, created_at: -1 });
   await subAccessLogsCol().createIndex({ user_id: 1, created_at: -1 });
   await subAccessLogsCol().createIndex({ created_at: -1 });

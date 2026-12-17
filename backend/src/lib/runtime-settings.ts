@@ -35,18 +35,18 @@ function defaults(): RuntimeSettings {
 export async function getRuntimeSettings(): Promise<RuntimeSettings> {
   const doc = await systemStateCol().findOne({ key: SETTINGS_KEY });
   if (!doc?.payload) {
-    return defaults();
+    return { ...defaults(), upstream_poll_interval_minutes: 0 };
   }
   const parsed = runtimeSettingsSchema.safeParse(doc.payload);
   if (!parsed.success) {
-    return defaults();
+    return { ...defaults(), upstream_poll_interval_minutes: 0 };
   }
-  return parsed.data;
+  return { ...parsed.data, upstream_poll_interval_minutes: 0 };
 }
 
 export async function updateRuntimeSettings(input: Partial<RuntimeSettings>): Promise<RuntimeSettings> {
   const current = await getRuntimeSettings();
-  const next = runtimeSettingsSchema.parse({ ...current, ...input });
+  const next = runtimeSettingsSchema.parse({ ...current, ...input, upstream_poll_interval_minutes: 0 });
   await systemStateCol().updateOne(
     { key: SETTINGS_KEY },
     { $set: { payload: next, updated_at: new Date() } },

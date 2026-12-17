@@ -129,6 +129,24 @@ export async function getSubscriptionTemplate(version: string, target: string) {
   return redis.get(templateKey(version, target));
 }
 
+function nodeGroupCacheVersion(version: string, groupId: string, revision: number) {
+  return `${version}:group:${groupId}:${revision}`;
+}
+
+export async function getNodeGroupTemplate(version: string, groupId: string, revision: number, target: string) {
+  return getSubscriptionTemplate(nodeGroupCacheVersion(version, groupId, revision), target);
+}
+
+export async function warmNodeGroupTemplate(version: string, groupId: string, revision: number, target: string, nodeText: string) {
+  if (!nodeText.trim()) throw new Error("node group is empty");
+  return warmSubscriptionTemplate(nodeGroupCacheVersion(version, groupId, revision), target, nodeText);
+}
+
+export async function clearNodeGroupTemplateCache(version: string, groupId: string) {
+  const keys = await redis.keys(`sm:sub:template:${version}:group:${groupId}:*`);
+  if (keys.length) await redis.del(...keys);
+}
+
 function recoveryTaskKey(version: string, target: string) {
   return `${version}:${normalizeTemplateTarget(target)}`;
 }
@@ -510,6 +528,10 @@ export async function recoverSubscriptionCaches(version: string) {
     message: "recovering subscription templates"
   });
   logTemplateEvent("log", "cache recovery warming templates", { version, nodeCount: snapshot.nodeCount });
-  await warmDefaultSubscriptionTemplates(version, snapshot);
+  await setCacheStepState("template", {
+    status: "idle", ready: false, total: 0, success: 0, nodeCount: 0,
+    version, message: "节点组模板按需生成"
+  });
+  await setUpstreamBatchState({ phase: "ready", ready: true, version });
   return snapshot;
 }

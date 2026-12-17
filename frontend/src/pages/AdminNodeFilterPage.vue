@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h1>节点筛选</h1>
-        <p class="sub">选择需要发布到 Redis 和最终订阅中的节点。</p>
+        <p class="sub">先选择发布到 Redis 节点池的节点，再到“节点组”页面为各组分配节点。确认筛选会清空全部节点组成员。</p>
       </div>
       <div class="head-actions">
         <button type="button" class="secondary-btn" :disabled="loading || applying" @click="refreshNodes">
@@ -34,7 +34,7 @@
       <article class="stat-card is-redis">
         <span>Redis 生效节点</span>
         <strong>{{ counts.redisActive }} <small>个节点</small></strong>
-        <p>当前用户订阅实际使用的节点</p>
+        <p>可供各节点组选择的节点</p>
       </article>
     </div>
 
@@ -290,6 +290,7 @@ async function submitFilter() {
     noticeKind.value = 'error';
     return;
   }
+  if (!window.confirm('确认重新发布节点池？所有节点组的节点选择将被清空，需逐组重新分配。')) return;
 
   applying.value = true;
   notice.value = '正在应用节点筛选，请稍候...';
@@ -298,7 +299,7 @@ async function submitFilter() {
     await applyNodePoolFilter([...selectedIds.value]);
     const reloaded = await loadNodes(false, true);
     if (reloaded) {
-      notice.value = `节点筛选已应用。已应用 ${counts.value.redisActive} 个节点到 Redis 节点池。`;
+      notice.value = `节点筛选已应用，Redis 节点池有 ${counts.value.redisActive} 个节点。请到“节点组”页面重新分配各组节点。`;
       noticeKind.value = 'success';
     }
   } catch (error) {

@@ -1,7 +1,8 @@
 import { sanitizeNodePoolText, clearNodePool, hydrateNodePoolFromMongo, saveNodePoolSnapshot } from "../lib/node-pool.js";
 import { getUpstreamBatchState, setCacheStepState, setUpstreamBatchState } from "../lib/upstream-batch-state.js";
-import { clearSubscriptionTemplateCache, warmDefaultSubscriptionTemplates } from "../lib/subscription-template-cache.js";
+import { clearSubscriptionTemplateCache } from "../lib/subscription-template-cache.js";
 import { bumpCurrentSubVersion, getCurrentSubVersion, type SubscriptionVersionState } from "./subscription-version.js";
+import { clearAllNodeGroupNodes } from "./node-groups.js";
 
 export type PublishNodePoolProgress = {
   total: number;
@@ -23,6 +24,7 @@ export async function publishNodePool(nodeText: string, options: PublishNodePool
     success: currentState.success,
     failed: currentState.failed
   };
+  await clearAllNodeGroupNodes();
   const toVersion = await bumpCurrentSubVersion(new Date());
 
   await setUpstreamBatchState({
@@ -77,13 +79,16 @@ export async function publishNodePool(nodeText: string, options: PublishNodePool
     message: `redis node pool ready (${progress.success}/${progress.total})`
   });
 
-  await setUpstreamBatchState({
-    phase: "warming_templates",
+  await setCacheStepState("template", {
+    status: "idle",
     ready: false,
+    total: 0,
+    success: 0,
+    nodeCount: 0,
     version: toVersion.version,
-    message: "warming subscription templates"
+    message: "等待管理员配置节点组"
   });
-  await warmDefaultSubscriptionTemplates(toVersion.version, hydrated);
+  await setUpstreamBatchState({ phase: "ready", ready: true, running: false, version: toVersion.version });
 
   return {
     fromVersion,

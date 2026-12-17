@@ -14,6 +14,7 @@ import type { UserDoc } from "../lib/db.js";
 import { getRuntimeSettings } from "../lib/runtime-settings.js";
 import { syncUserLifecycle } from "../services/user-lifecycle.js";
 import { getCurrentSubVersion } from "../services/subscription-version.js";
+import { getDefaultNodeGroup } from "../services/node-groups.js";
 
 const router = Router();
 
@@ -122,10 +123,12 @@ router.post("/register", async (req, res) => {
 
   const now = new Date();
   const password_hash = await bcrypt.hash(password, 12);
+  const defaultGroup = await getDefaultNodeGroup();
   await usersCol().insertOne({
     username: trimmedUsername,
     password_hash,
     sub_token: null,
+    node_group_id: defaultGroup._id,
     status: "inactive",
     expire_at: null,
     disable_after: null,

@@ -29,6 +29,7 @@
           <tr>
             <th>授权码</th>
             <th>有效期规则</th>
+            <th>节点组</th>
             <th>创建日期</th>
             <th>使用日期</th>
             <th>使用用户</th>
@@ -43,6 +44,7 @@
               <button class="copy-code" type="button" @click="copyCode(c.code)">{{ c.code }}</button>
             </td>
             <td>{{ c.displayExpireRule }}</td>
+            <td>{{ groupName(c.nodeGroupId) }}</td>
             <td>{{ fmtDay(c.created_at) }}</td>
             <td>{{ fmtDay(c.used_at) }}</td>
             <td>{{ c.used_by_username || '-' }}</td>
@@ -57,10 +59,10 @@
             </td>
           </tr>
           <tr v-if="loadingCodes" class="empty-row">
-            <td colspan="8">加载中...</td>
+            <td colspan="9">加载中...</td>
           </tr>
           <tr v-else-if="items.length === 0" class="empty-row">
-            <td colspan="8">暂无授权码数据</td>
+            <td colspan="9">暂无授权码数据</td>
           </tr>
         </tbody>
       </table>
@@ -92,6 +94,7 @@
         </div>
         <div class="modal-form">
           <label>生成数量<input id="admin-codes-create-count" name="adminCodesCreateCount" v-model.number="createCount" type="number" min="1" max="100" placeholder="请输入生成数量，例如 10" /></label>
+          <label>节点组<select v-model="createNodeGroupId"><option v-for="group in nodeGroups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
           <fieldset class="mode-fieldset">
             <legend>激活模式</legend>
             <label class="radio-line"><input id="admin-codes-create-mode-add-days" name="adminCodesCreateMode" v-model="createMode" type="radio" value="add_days" />增加有效期天数</label>
@@ -236,6 +239,7 @@
         </div>
         <div class="modal-form">
           <p class="form-hint">仅未使用授权码可修改。当前授权码：{{ selectedCode?.code }}</p>
+          <label>节点组<select v-model="editNodeGroupId"><option v-for="group in nodeGroups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
           <fieldset class="mode-fieldset">
             <legend>激活模式</legend>
             <label class="radio-line"><input id="admin-codes-edit-mode-add-days" name="adminCodesEditMode" v-model="editMode" type="radio" value="add_days" />增加有效期天数</label>
@@ -297,6 +301,7 @@ type CodeMode = 'add_days' | 'fixed_expire_date';
 type Item = {
   id: string;
   code: string;
+  nodeGroupId: string | null;
   mode: CodeMode;
   days: number;
   fixedExpireDate: string | null;
@@ -311,6 +316,7 @@ type Item = {
 type ApiCodeItem = {
   id: string;
   code: string;
+  nodeGroupId?: string | null;
   mode?: CodeMode;
   days?: number;
   duration_days: number;
@@ -353,6 +359,10 @@ type ExportCodeResponse = {
 const PAGE_SIZE = 20;
 
 const items = ref<Item[]>([]);
+const nodeGroups = ref<Array<{ id: string; name: string; is_default: boolean }>>([]);
+const createNodeGroupId = ref('');
+const editNodeGroupId = ref('');
+function groupName(id?: string | null) { return nodeGroups.value.find((group) => group.id === id)?.name || (id ? '已删除节点组' : '默认组'); }
 const error = ref('');
 const copyMsg = ref('');
 const qCode = ref('');
@@ -418,6 +428,7 @@ function normalizeCodeItem(i: ApiCodeItem): Item {
   return {
     id: i.id,
     code: i.code,
+    nodeGroupId: i.nodeGroupId || null,
     mode,
     days,
     fixedExpireDate,
@@ -806,6 +817,7 @@ async function copyCode(code: string) {
 function openCreate() {
   customDays.value = false;
   createMode.value = 'add_days';
+  createNodeGroupId.value = nodeGroups.value.find((group) => group.is_default)?.id || '';
   createOpen.value = true;
 }
 
@@ -829,7 +841,7 @@ async function submitCreate() {
   try {
     const created = await api<CreateCodeResponse>('/api/admin/codes', {
       method: 'POST',
-      body: JSON.stringify({ count, ...buildRulePayload(createMode.value, days, createFixedExpireDate.value), graceDays: 3, note })
+      body: JSON.stringify({ count, ...buildRulePayload(createMode.value, days, createFixedExpireDate.value), graceDays: 3, note, nodeGroupId: createNodeGroupId.value })
     });
     await reloadCodes();
     createdCodes.value = (created.items || []).map((i) => i.code);
@@ -850,6 +862,7 @@ function openEdit(c: Item) {
   editDays.value = c.days || 30;
   editFixedExpireDate.value = c.fixedExpireDate || '';
   editNote.value = c.note || '';
+  editNodeGroupId.value = c.nodeGroupId || nodeGroups.value.find((group) => group.is_default)?.id || '';
   editOpen.value = true;
 }
 
@@ -860,7 +873,7 @@ async function submitEdit() {
   try {
     await api(`/api/admin/codes/${target.id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ ...buildRulePayload(editMode.value, days, editFixedExpireDate.value), note: editNote.value.trim() })
+      body: JSON.stringify({ ...buildRulePayload(editMode.value, days, editFixedExpireDate.value), note: editNote.value.trim(), nodeGroupId: editNodeGroupId.value })
     });
     await reloadCodes();
     copyMsg.value = `已修改授权码：${target.code}`;
@@ -965,6 +978,9 @@ async function submitConfirm() {
 
 onMounted(async () => {
   try {
+    const groups = await api<{ items: Array<{ id: string; name: string; is_default: boolean }> }>('/api/admin/node-groups');
+    nodeGroups.value = groups.items || [];
+    createNodeGroupId.value = nodeGroups.value.find((group) => group.is_default)?.id || '';
     await reloadCodes();
   } catch (e) {
     error.value = `接口读取失败：${(e as Error).message}`;
