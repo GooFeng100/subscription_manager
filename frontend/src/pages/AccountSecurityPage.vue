@@ -1,43 +1,72 @@
 <template>
-  <UserMobileLayout title="账号安全" subtitle="管理邮箱、Google 账号和登录设备">
-    <section v-if="emailEnabled" class="panel">
-      <h2>邮箱</h2>
-      <p>当前邮箱：{{ identities.email || '尚未绑定' }}</p>
-      <label for="security-email">新邮箱</label>
-      <input id="security-email" v-model="email" type="email" autocomplete="email" placeholder="请输入邮箱" />
-      <label for="security-password">当前密码</label>
-      <input id="security-password" v-model="password" type="password" autocomplete="current-password" placeholder="用于确认本人操作" />
-      <TurnstileChallenge ref="turnstile" v-model="turnstileToken" action="email_bind" />
-      <button type="button" :disabled="busy || !email || !password" @click="sendBindCode">发送邮箱验证码</button>
-      <label for="security-code">验证码</label>
-      <input id="security-code" v-model="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位验证码" />
-      <button type="button" :disabled="busy || !code || !password" @click="bindEmail">{{ identities.email ? '更换邮箱' : '绑定邮箱' }}</button>
+  <UserMobileLayout title="账号安全" subtitle="管理登录方式与登录设备">
+    <section class="panel" aria-labelledby="security-email-title">
+      <div class="panel-heading">
+        <h2 id="security-email-title">邮箱验证</h2>
+        <span class="status-pill" :class="{ active: emailEnabled }">{{ emailEnabled ? '已启用' : '待启用' }}</span>
+      </div>
+      <p class="summary">当前邮箱：<strong>{{ identities.email || '尚未绑定' }}</strong></p>
+      <p v-if="!emailEnabled" class="hint-box">邮件服务尚未配置，绑定或更换邮箱暂不可用。</p>
+      <div v-else class="panel-fields">
+        <label for="security-email">{{ identities.email ? '新邮箱' : '邮箱' }}</label>
+        <input id="security-email" v-model="email" type="email" autocomplete="email" placeholder="请输入邮箱" />
+        <label for="security-password">当前密码</label>
+        <input id="security-password" v-model="password" type="password" autocomplete="current-password" placeholder="用于确认本人操作" />
+        <TurnstileChallenge ref="turnstile" v-model="turnstileToken" action="email_bind" />
+        <button class="btn secondary" type="button" :disabled="busy || !email || !password" @click="sendBindCode">{{ busy ? '请稍候...' : '发送邮箱验证码' }}</button>
+        <label for="security-code">邮箱验证码</label>
+        <input id="security-code" v-model="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位验证码" />
+        <button class="btn primary" type="button" :disabled="busy || !code || !password" @click="bindEmail">{{ identities.email ? '更换邮箱' : '绑定邮箱' }}</button>
+      </div>
     </section>
 
-    <section v-if="googleEnabled || identities.google" class="panel">
-      <h2>Google 账号</h2>
-      <p>{{ identities.google ? '已绑定' : '尚未绑定' }}</p>
-      <button v-if="!identities.google && googleEnabled" type="button" :disabled="busy || !password" @click="bindGoogle">绑定 Google 账号</button>
-      <button v-else-if="identities.google" type="button" :disabled="busy || !password" @click="unbindGoogle">解绑 Google 账号</button>
-      <p class="hint">绑定和解绑时需要在上方输入当前密码。</p>
+    <section class="panel" aria-labelledby="security-google-title">
+      <div class="panel-heading">
+        <h2 id="security-google-title">Google 账号</h2>
+        <span class="status-pill" :class="{ active: googleEnabled }">{{ googleEnabled ? '已启用' : '待启用' }}</span>
+      </div>
+      <p class="summary">绑定状态：<strong>{{ identities.google ? '已绑定' : '尚未绑定' }}</strong></p>
+      <p v-if="!googleEnabled && !identities.google" class="hint-box">Google 登录尚未配置，绑定功能暂不可用。</p>
+      <div v-if="googleEnabled || identities.google" class="panel-fields">
+        <label for="security-google-password">当前密码</label>
+        <input id="security-google-password" v-model="googlePassword" type="password" autocomplete="current-password" placeholder="用于确认本人操作" />
+        <button v-if="!identities.google && googleEnabled" class="btn primary" type="button" :disabled="busy || !googlePassword" @click="bindGoogle">绑定 Google 账号</button>
+        <button v-else-if="identities.google" class="btn secondary" type="button" :disabled="busy || !googlePassword" @click="unbindGoogle">解绑 Google 账号</button>
+      </div>
     </section>
 
-    <section class="panel">
-      <h2>登录设备</h2>
-      <button type="button" :disabled="busy" @click="revokeOthers">退出其他设备</button>
-      <ul>
+    <section class="panel" aria-labelledby="security-password-title">
+      <h2 id="security-password-title">账号密码</h2>
+      <p class="summary">定期更新密码，修改后需要重新登录。</p>
+      <RouterLink class="text-link" to="/password">修改密码</RouterLink>
+    </section>
+
+    <section class="panel" aria-labelledby="security-sessions-title">
+      <div class="panel-heading">
+        <h2 id="security-sessions-title">登录设备</h2>
+        <span class="status-pill active">{{ sessions.length }} 台</span>
+      </div>
+      <p class="summary">查看当前设备并退出不再使用的会话。</p>
+      <ul v-if="sessions.length" class="session-list">
         <li v-for="item in sessions" :key="item.id">
-          <span>{{ item.userAgent || '未知设备' }} · {{ item.ip || '未知位置' }}<br />{{ item.loginAt ? new Date(item.loginAt).toLocaleString() : '' }} {{ item.current ? '（当前设备）' : '' }}</span>
-          <button v-if="!item.current" type="button" :disabled="busy" @click="revoke(item.id)">退出</button>
+          <div class="session-detail">
+            <strong>{{ item.userAgent || '未知设备' }}</strong>
+            <span>{{ item.ip || '未知位置' }} · {{ item.loginAt ? new Date(item.loginAt).toLocaleString() : '时间未知' }}</span>
+            <span v-if="item.current" class="current-label">当前设备</span>
+          </div>
+          <button v-if="!item.current" class="btn secondary session-action" type="button" :disabled="busy" @click="revoke(item.id)">退出</button>
         </li>
       </ul>
+      <p v-else class="hint-box">暂无可显示的登录设备。</p>
+      <button class="btn secondary" type="button" :disabled="busy || !sessions.some((item) => !item.current)" @click="revokeOthers">退出其他设备</button>
     </section>
-    <p role="status" :class="{ error }">{{ message }}</p>
+    <p role="status" class="feedback" :class="{ error }">{{ message }}</p>
   </UserMobileLayout>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import { RouterLink } from 'vue-router';
 import UserMobileLayout from '../components/user/UserMobileLayout.vue';
 import TurnstileChallenge from '../components/auth/TurnstileChallenge.vue';
 import { api } from '../lib/api';
@@ -49,6 +78,7 @@ const googleEnabled = ref(false);
 const emailEnabled = ref(false);
 const email = ref('');
 const password = ref('');
+const googlePassword = ref('');
 const code = ref('');
 const busy = ref(false);
 const turnstileToken = ref('');
@@ -90,14 +120,15 @@ function bindEmail() {
 }
 function bindGoogle() {
   void action(async () => {
-    const result = await api<{ url: string }>('/api/auth/google/bind/start', { method: 'POST', body: JSON.stringify({ password: password.value }) });
+    const result = await api<{ url: string }>('/api/auth/google/bind/start', { method: 'POST', body: JSON.stringify({ password: googlePassword.value }) });
     window.location.assign(result.url);
   });
 }
 function unbindGoogle() {
   void action(async () => {
-    await api('/api/auth/google/unbind', { method: 'POST', body: JSON.stringify({ password: password.value }) });
+    await api('/api/auth/google/unbind', { method: 'POST', body: JSON.stringify({ password: googlePassword.value }) });
     message.value = 'Google 账号已解绑';
+    googlePassword.value = '';
   });
 }
 function revokeOthers() {
@@ -122,16 +153,31 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.panel { display: grid; gap: 9px; padding: 16px; margin-bottom: 14px; border: 1px solid #d8deea; border-radius: 12px; }
-.panel h2 { margin: 0; font-size: 18px; }
-.panel p { margin: 0; }
-.panel label { font-size: 13px; }
-.panel input { min-height: 42px; padding: 8px; border: 1px solid #c8d4ea; border-radius: 8px; }
-.panel button { min-height: 42px; padding: 8px 12px; color: #fff; background: #2c63de; border: 0; border-radius: 8px; cursor: pointer; }
-.panel button:disabled { opacity: .5; cursor: not-allowed; }
-.panel ul { list-style: none; padding: 0; margin: 0; }
-.panel li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #e6ebf5; overflow-wrap: anywhere; }
-.panel li span { min-width: 0; }
-.panel .hint { font-size: 12px; color: #687b98; }
-.error { color: #b91c1c; }
+.panel { display: grid; gap: 12px; padding: 16px; margin-bottom: 14px; border: 1px solid #d9e3f2; border-radius: 16px; background: linear-gradient(180deg, #fff 0%, #fbfcff 100%); box-shadow: 0 8px 24px rgba(42, 83, 151, .06); }
+.panel h2 { margin: 0; color: #173c85; font-size: 18px; line-height: 1.2; }
+.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.status-pill { padding: 4px 9px; border-radius: 999px; background: #e8edf5; color: #52627b; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.status-pill.active { background: #eaf7ef; color: #15803d; }
+.summary { margin: 0; color: #52627b; font-size: 13px; line-height: 1.5; }
+.summary strong { color: #142c52; font-weight: 600; overflow-wrap: anywhere; }
+.hint-box { margin: 0; padding: 10px 12px; border: 1px solid #d8deea; border-radius: 10px; background: #f8faff; color: #5f6f8a; font-size: 13px; line-height: 1.5; }
+.panel-fields { display: grid; gap: 9px; }
+.panel-fields label { color: #364a70; font-size: 13px; }
+.panel-fields input { width: 100%; min-height: 42px; box-sizing: border-box; padding: 9px 11px; border: 1px solid #c8d4ea; border-radius: 10px; background: #fff; color: #142c52; }
+.panel-fields input:focus-visible { outline: 2px solid #2c63de; outline-offset: 1px; }
+.btn { min-height: 42px; padding: 9px 12px; border: 1px solid #2c63de; border-radius: 10px; font-weight: 700; cursor: pointer; }
+.btn.primary { color: #fff; background: #2c63de; }
+.btn.secondary { color: #1d4ed8; background: #eff6ff; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+.text-link { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 12px; border: 1px solid #2c63de; border-radius: 10px; box-sizing: border-box; color: #1d4ed8; background: #eff6ff; font-size: 14px; font-weight: 700; text-decoration: none; }
+.session-list { list-style: none; padding: 0; margin: 0; }
+.session-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #e6ebf5; }
+.session-detail { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.session-detail strong { color: #142c52; font-size: 13px; }
+.session-detail span { color: #5f6f8a; font-size: 12px; }
+.session-detail .current-label { color: #15803d; font-weight: 700; }
+.session-action { flex: 0 0 auto; }
+.feedback { margin: 0; min-height: 20px; color: #3760af; font-size: 13px; }
+.feedback.error { color: #b91c1c; }
+@media (max-width: 640px) { .panel { padding: 14px; border-radius: 14px; } .panel h2 { font-size: 19px; } .panel-fields input, .btn, .text-link { font-size: 16px; } }
 </style>

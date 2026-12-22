@@ -10,12 +10,19 @@
         autocomplete="username"
         :icon-src="usernameIcon"
       />
-      <FormField v-if="emailEnabled" v-model="email" label="邮箱" id="register-email" name="email" type="email" placeholder="用于验证和找回密码" autocomplete="email" />
-      <div v-if="emailEnabled" class="code-row">
-        <FormField v-model="code" label="邮箱验证码" id="register-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" />
-        <button type="button" :disabled="sending || !email" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
-      </div>
-      <TurnstileChallenge v-if="emailEnabled" ref="turnstile" v-model="turnstileToken" action="email_register" />
+      <section class="feature-panel" aria-labelledby="register-email-title">
+        <div class="feature-heading">
+          <h2 id="register-email-title">邮箱验证</h2>
+          <span class="feature-status" :class="{ available: emailEnabled }">{{ emailEnabled ? '已启用' : '待启用' }}</span>
+        </div>
+        <p v-if="!emailEnabled" class="feature-hint">邮件服务尚未配置，当前可先用用户名和密码注册。启用后需要邮箱验证码。</p>
+        <FormField v-model="email" label="邮箱" id="register-email" name="email" type="email" placeholder="用于验证和找回密码" autocomplete="email" :disabled="!emailEnabled" />
+        <div class="code-row">
+          <FormField v-model="code" label="邮箱验证码" id="register-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" inputmode="numeric" :disabled="!emailEnabled" />
+          <button class="code-button" type="button" :disabled="!emailEnabled || sending || !email" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
+        </div>
+        <TurnstileChallenge v-if="emailEnabled" ref="turnstile" v-model="turnstileToken" action="email_register" />
+      </section>
       <FormField
         v-model="password"
         label="密码"
@@ -44,6 +51,11 @@
       >
         注册
       </LoadingButton>
+      <div class="alternative-method">
+        <span>其他注册方式</span>
+        <a v-if="googleEnabled" class="google-button" href="/api/auth/google/start">使用 Google 注册</a>
+        <button v-else class="google-button" type="button" disabled>Google 注册待启用</button>
+      </div>
       <p class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <hr class="divider" />
       <p class="switch">已有账号？<RouterLink to="/login">立即登录</RouterLink></p>
@@ -82,6 +94,7 @@ const sending = ref(false);
 const turnstileToken = ref('');
 const turnstile = ref<{ reset: () => void } | null>(null);
 const emailEnabled = ref(false);
+const googleEnabled = ref(false);
 const configLoaded = ref(false);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
@@ -110,7 +123,7 @@ async function redirectIfAuthenticated() {
 }
 
 async function sendCode() {
-  if (sending.value || !email.value) return;
+  if (!emailEnabled.value || sending.value || !email.value) return;
   sending.value = true;
   const result = await postAuthJson('register', '/api/auth/email/register-code', { email: email.value.trim(), turnstileToken: turnstileToken.value });
   turnstile.value?.reset();
@@ -120,7 +133,7 @@ async function sendCode() {
 }
 
 async function submit() {
-  if (!configLoaded.value || !username.value || !password.value || !confirmPassword.value || loading.value) return;
+  if (!configLoaded.value || !username.value || !password.value || !confirmPassword.value || loading.value || (emailEnabled.value && (!email.value || !code.value))) return;
   const uErr = validateUsername(username.value);
   if (uErr) {
     msg.value = uErr;
@@ -162,8 +175,9 @@ async function submit() {
 
 onMounted(() => {
   void redirectIfAuthenticated();
-  void fetch('/config').then((response) => response.json()).then((config: { emailEnabled?: boolean }) => {
+  void fetch('/config').then((response) => response.json()).then((config: { emailEnabled?: boolean; googleEnabled?: boolean }) => {
     emailEnabled.value = Boolean(config.emailEnabled);
+    googleEnabled.value = Boolean(config.googleEnabled);
     configLoaded.value = true;
   }).catch(() => { msg.value = '暂时无法读取注册配置，请刷新页面'; msgType.value = 'err'; });
 });
@@ -174,9 +188,18 @@ onMounted(() => {
   display: grid;
   gap: 12px;
 }
-.code-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
-.code-row button { min-height: 42px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; }
-.code-row button:disabled { opacity: .5; cursor: not-allowed; }
+.feature-panel { display: grid; gap: 10px; padding: 12px; border: 1px solid #d8deea; border-radius: 10px; background: #f8faff; }
+.feature-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.feature-heading h2 { margin: 0; color: #173c85; font-size: 15px; }
+.feature-status { padding: 3px 8px; border-radius: 999px; background: #e8edf5; color: #52627b; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.feature-status.available { background: #eaf7ef; color: #15803d; }
+.feature-hint { margin: 0; color: #5f6f8a; font-size: 12px; line-height: 1.5; }
+.code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.code-button, .google-button { min-height: 42px; padding: 8px 12px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; font-size: 13px; font-weight: 600; }
+.code-button:disabled, .google-button:disabled { opacity: .55; cursor: not-allowed; }
+.alternative-method { display: grid; gap: 8px; text-align: center; }
+.alternative-method span { color: #64748b; font-size: 12px; }
+.google-button { display: grid; place-items: center; text-decoration: none; }
 
 .divider {
   border: 0;
@@ -213,6 +236,8 @@ onMounted(() => {
 }
 
 @media (max-width: 640px) {
+  .code-row { grid-template-columns: 1fr; }
+  .code-button { width: 100%; }
   .msg,
   .switch {
     font-size: 14px;

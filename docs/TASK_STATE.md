@@ -1,5 +1,14 @@
 # TASK_STATE
 
+## 2026-12-23 本地用户端新认证模块界面整合
+
+- 当前目标与完成状态：按用户提供的注册页截图，保留现有白色卡片、蓝色控件和移动端单列版式，将新增邮箱验证码、Google 登录/注册、找回密码、账号安全和登录设备模块融入现有登录、注册及用户端页面。代码、本地构建、浏览器页面及交互验证完成；仅本地 web 容器更新，未推送公网。邮件、Google 凭据未配置时，新入口可见但标明待启用并禁止无法完成的操作，用户名密码注册登录继续可用。管理员页面未改。
+- 文件变更：`frontend/src/pages/RegisterPage.vue` 增加邮箱验证区域和 Google 注册入口；`LoginPage.vue` 增加其他登录方式区域及状态；`ForgotPasswordPage.vue` 按邮件可用状态禁用表单；`GoogleSetupPage.vue` 使用原表单图标和提示样式；`AccountSecurityPage.vue` 将邮箱、Google、密码和设备管理统一为现有用户端卡片版式，并为 Google 绑定/解绑增加独立密码输入；`DashboardPage.vue` 增加账号安全入口；`components/ui/FormField.vue` 支持禁用和验证码数字键盘；更新 `docs/auth-module/README.md` 与本文件。
+- 关键命令：Node 20 容器中 `npm run build`；`docker compose -f compose.yaml build web`、`docker compose -f compose.yaml up -d --no-deps web`；Chromium 在本地入口截取注册、登录桌面/移动端截图；Playwright 在模拟开启/关闭邮件和 Google 的配置下检查注册、登录方式切换、账号安全/设备页面及 390px 横向溢出；`git diff --check`、`docker compose ps`、`curl /health` 和 `/config`。开发、构建、验证、Compose 均在 `/srv/projects/subscription-manager` 执行。测试脚本及截图保存在项目忽略目录 `backups/auth-ui-20261223/`。
+- Docker/容器状态：本地 `subscription-manager-web` 以新镜像重建并运行；`subscription-manager-app`、subconverter、Mongo、Redis、Caddy 未重建。`/health` HTTP 200。公网服务器未触碰。
+- API/界面状态：本地 `/config` 仍为 `emailEnabled:false`、`googleEnabled:false`，真实外部登录方式未激活；注册页显示禁用邮箱/验证码和 Google 入口，原用户名密码注册按钮在有效输入后可用；登录页显示待启用方式，模拟开启后可在密码和邮箱验证码模式间切换；账号安全页在模拟 Google 已启用、邮箱未启用时仍正确显示独立的密码输入；桌面与 390px 移动端无横向溢出。未提交生产注册、邮件发送、Google 回调或订阅变更请求；管理员界面未改。
+- 下一步与阻点：继续在本地完善外部服务配置及真实邮件/OAuth 验收；没有凭据时这些功能保持待启用。全部开发完成后才安排公网发布。当前 UI 整合无阻点。
+
 ## 2026-12-23 开发与发布范围确认
 
 - 当前目标与完成状态：用户明确要求只在 `/srv/projects/subscription-manager` 本地开发和验证，功能开发完成后才推送到公网服务器。当前 `codex/auth-module` 的 Compose 更新属于本地开发环境验证，不代表公网发布；公网域名保持旧版符合计划。

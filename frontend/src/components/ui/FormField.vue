@@ -13,6 +13,8 @@
         :placeholder="placeholder"
         :value="modelValue"
         :autocomplete="autocomplete"
+        :disabled="disabled"
+        :inputmode="inputmode"
         @input="$emit('update:modelValue', ($event.target as HTMLInputElement).value)"
       />
       <button
@@ -40,6 +42,8 @@ const props = withDefaults(
     type?: string;
     placeholder?: string;
     autocomplete?: string;
+    disabled?: boolean;
+    inputmode?: 'none' | 'text' | 'decimal' | 'numeric' | 'tel' | 'search' | 'email' | 'url';
     hint?: string;
     icon?: string;
     iconSrc?: string;
@@ -50,6 +54,7 @@ const props = withDefaults(
     name: '',
     placeholder: '',
     autocomplete: 'off',
+    disabled: false,
     hint: '',
     icon: '◦',
     iconSrc: ''
@@ -148,6 +153,11 @@ input {
 .row:focus-within {
   border-color: #2563eb;
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.row:has(input:disabled) {
+  background: #f7f9fd;
+  opacity: 0.72;
 }
 
 .hint {

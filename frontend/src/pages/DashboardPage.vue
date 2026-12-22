@@ -25,6 +25,14 @@
       </div>
     </div>
 
+    <section class="security-entry" aria-labelledby="dashboard-security-title">
+      <div>
+        <h2 id="dashboard-security-title">账号安全</h2>
+        <p>管理邮箱、Google 账号和登录设备</p>
+      </div>
+      <RouterLink to="/account/security">前往管理</RouterLink>
+    </section>
+
     <div class="label">客户端模板</div>
     <div class="target-buttons">
       <button
@@ -68,6 +76,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { API_BASE, api, fmtDateOnly } from "../lib/api";
 import { takeBootMeCache } from "../lib/auth-cache";
 import { redirectToLogin } from "../lib/auth-navigation";
@@ -261,12 +270,18 @@ void refresh();
 </script>
 
 <style scoped>
+.security-entry { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; margin-bottom: 14px; border: 1px solid #d9e3f2; border-radius: 12px; background: #f8faff; }
+.security-entry h2 { margin: 0 0 4px; color: #173c85; font-size: 16px; }
+.security-entry p { margin: 0; color: #5f6f8a; font-size: 12px; line-height: 1.5; }
+.security-entry a { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; min-height: 38px; padding: 8px 12px; box-sizing: border-box; border: 1px solid #2c63de; border-radius: 9px; color: #1d4ed8; background: #eff6ff; font-size: 13px; font-weight: 700; text-decoration: none; }
+.security-entry a:hover { background: #e4edff; }
 .meta {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 12px;
 }
+@media (max-width: 420px) { .security-entry { align-items: stretch; flex-direction: column; } .security-entry a { width: 100%; } }
 
 .meta-item {
   border: 1px solid #d6deef;

@@ -3,10 +3,10 @@
     <form class="form" @submit.prevent="submit">
       <FormField
         v-model="username"
-        :label="mode === 'password' ? '用户名或邮箱' : '邮箱'"
+        :label="mode === 'code' ? '邮箱' : emailEnabled ? '用户名或邮箱' : '用户名'"
         id="login-username"
         name="username"
-        :placeholder="mode === 'password' ? '请输入用户名或邮箱' : '请输入已绑定邮箱'"
+        :placeholder="mode === 'code' ? '请输入已绑定邮箱' : emailEnabled ? '请输入用户名或邮箱' : '请输入用户名'"
         autocomplete="username"
         :icon-src="usernameIcon"
       />
@@ -21,19 +21,24 @@
         :icon-src="passwordIcon"
       />
       <div v-else class="code-row">
-        <FormField v-model="code" label="邮箱验证码" id="login-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" />
+        <FormField v-model="code" label="邮箱验证码" id="login-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" inputmode="numeric" />
         <button type="button" :disabled="sending || !username" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
       </div>
       <TurnstileChallenge v-if="mode === 'code'" ref="turnstile" v-model="turnstileToken" action="email_login" />
       <LoadingButton :loading="loading" :disabled="!username || (mode === 'password' ? !password : !code)" loading-text="登录中..." @click="submit">
         登录
       </LoadingButton>
-      <button v-if="emailEnabled" class="mode-button" type="button" @click="mode = mode === 'password' ? 'code' : 'password'">{{ mode === 'password' ? '使用邮箱验证码登录' : '使用密码登录' }}</button>
-      <a v-if="googleEnabled" class="mode-button google-link" href="/api/auth/google/start">使用 Google 登录</a>
+      <section class="alternative-methods" aria-labelledby="login-methods-title">
+        <h2 id="login-methods-title">其他登录方式</h2>
+        <button class="mode-button" type="button" :disabled="!emailEnabled" @click="mode = mode === 'password' ? 'code' : 'password'">{{ mode === 'password' ? '邮箱验证码登录' : '返回密码登录' }}{{ emailEnabled ? '' : '（待启用）' }}</button>
+        <a v-if="googleEnabled" class="mode-button google-link" href="/api/auth/google/start">使用 Google 登录</a>
+        <button v-else class="mode-button" type="button" disabled>Google 登录（待启用）</button>
+        <p v-if="!emailEnabled || !googleEnabled" class="feature-hint">未配置的登录方式暂不可用，用户名和密码仍可正常登录。</p>
+      </section>
       <p class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <hr class="divider" />
       <p class="switch">没有账号？<RouterLink to="/register">立即注册</RouterLink></p>
-      <p v-if="emailEnabled" class="switch"><RouterLink to="/forgot-password">忘记密码？</RouterLink></p>
+      <p class="switch"><RouterLink to="/forgot-password">忘记密码？</RouterLink></p>
       <div class="actions">
         <RouterLink class="help-button" to="/help">使用帮助</RouterLink>
       </div>
@@ -153,9 +158,12 @@ onMounted(() => {
   gap: 12px;
 }
 .code-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
-.code-row button, .mode-button { min-height: 42px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; }
+.code-row button, .mode-button { min-height: 42px; padding: 8px 12px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; font-size: 13px; font-weight: 600; }
 .google-link { display: grid; place-items: center; text-decoration: none; }
-.code-row button:disabled { opacity: .5; cursor: not-allowed; }
+.code-row button:disabled, .mode-button:disabled { opacity: .55; cursor: not-allowed; }
+.alternative-methods { display: grid; gap: 8px; padding: 12px; border: 1px solid #d8deea; border-radius: 10px; background: #f8faff; }
+.alternative-methods h2 { margin: 0; color: #173c85; font-size: 15px; }
+.feature-hint { margin: 0; color: #5f6f8a; font-size: 12px; line-height: 1.5; }
 
 .divider {
   border: 0;
@@ -213,6 +221,7 @@ onMounted(() => {
 }
 
 @media (max-width: 640px) {
+  .code-row { grid-template-columns: 1fr; }
   .msg,
   .switch {
     font-size: 14px;
