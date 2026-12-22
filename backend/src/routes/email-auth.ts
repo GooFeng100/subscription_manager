@@ -117,6 +117,22 @@ post("/email/bind", requireUser, async (req, res) => {
   return res.json({ ok: true, email });
 });
 
+post("/email/unbind", requireUser, async (req, res) => {
+  const parsed = z.object({ password: passwordSchema }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "请输入当前密码" });
+  const userId = new ObjectId(req.session.userId);
+  const user = await usersCol().findOne({ _id: userId });
+  if (!user || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
+  const result = await userIdentitiesCol().deleteOne({ user_id: userId, provider: "email", status: "active" });
+  if (!result.deletedCount) return res.status(404).json({ message: "当前账号尚未绑定邮箱" });
+  try {
+    await writeAuthLog({ userId: String(userId), username: user.username, ip: req.ip || "unknown", userAgent: req.get("user-agent") || "unknown", action: "email_unbind", success: true, message: "ok" });
+  } catch (error) {
+    console.error("Email unbind audit log failed:", error);
+  }
+  return res.json({ ok: true });
+});
+
 post("/email/reset-code", async (req, res) => {
   const parsed = emailSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "邮箱格式不正确" });

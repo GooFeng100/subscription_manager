@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 邮箱绑定/解绑界面收起与解绑接口
+
+- 当前目标与完成状态：按用户要求，账户安全页在未绑定邮箱时只显示“绑定”，点击后展开当前密码和邮箱验证码表单；绑定后只显示当前邮箱与“解除绑定”，点击后展开当前密码确认，成功后回到未绑定状态。代码已完成并更新本地 app/web，未推送公网。
+- 文件变更与关键命令：`frontend/src/pages/AccountSecurityPage.vue` 增加邮箱面板的绑定、取消、解绑确认及状态切换；`backend/src/routes/email-auth.ts` 增加需登录且需当前密码的 `POST /api/auth/email/unbind`，删除邮箱身份并记录操作日志；`backend/test/auth-smoke.mjs` 增加错误密码、成功解绑、重复解绑和重新绑定检查；更新 `docs/auth-module/README.md` 与本文件。在 `/srv/projects/subscription-manager` 执行 `docker compose -f compose.yaml build app web`、`docker compose -f compose.yaml up -d --no-deps app web`、隔离 `sm_auth_check_*` 接口测试、Playwright 模拟写入接口的移动端交互测试、`curl` 健康/鉴权检查及 `git diff --check`。最终补强日志写入失败处理后再次 `build app`、`up -d --no-deps app`。
+- Docker/容器状态：本地 app、web、subconverter 正在运行，`/health` HTTP 200；隔离测试 app、Mongo、Redis 已停止，测试数据仅在隔离 Mongo 容器内。公网服务器与真实用户数据库未改。
+- API/界面状态：隔离测试通过邮箱绑定、错误密码拒绝解绑（403）、正确密码解绑、身份列表邮箱置空、重复解绑（404）及重新绑定；未登录访问本地解绑接口返回 401。Playwright 验证未绑定初始只见“绑定”、点击展开与取消、绑定后收起验证表单并显示“解除绑定”、解绑密码错误提示与成功状态切换、发送和解绑进行时按钮防重复，以及 390px 无横向溢出。浏览器测试拦截写入接口，未操作真实用户或发送邮件。
+- 下一步与阻点：用户刷新本地 `/account/security` 后即可在自己的会话中检查显示及操作。真实账号绑定/解绑需由账号本人输入密码和验证码；本轮没有代码或容器阻点。继续本地开发，完成后再推送公网。
+
 ## 2026-12-23 邮箱绑定反馈与防重复发送修复
 
 - 当前目标与完成状态：用户反馈在已开通账号绑定先前测试邮箱时未收到邮件，界面也未提示。已确认旧版绑定结果只显示在账户安全页最底部，难以看到；针对该测试邮箱的 Redis 当前小时发信计数为 1（先前注册投递测试），无有效绑定验证码，说明未观察到成功进入绑定发信流程，具体拒绝原因无法从现有日志追溯。现已在本地修复表单内反馈和按钮防重复，未推送公网。

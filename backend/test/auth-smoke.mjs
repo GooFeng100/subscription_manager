@@ -98,6 +98,18 @@ try {
   const changedEmail = await request("/api/auth/email/bind", { email: "changed@example.test", code: "456789", password }, legacyLogin.cookie);
   assert.equal(changedEmail.data.ok, true);
   assert.equal(await db.collection("user_identities").countDocuments({ provider: "email", user_id: legacyId }), 1);
+  const wrongUnbind = await request("/api/auth/email/unbind", { password: "WrongPassword123" }, legacyLogin.cookie);
+  assert.equal(wrongUnbind.response.status, 403);
+  assert.equal(await db.collection("user_identities").countDocuments({ provider: "email", user_id: legacyId }), 1);
+  const unbound = await request("/api/auth/email/unbind", { password }, legacyLogin.cookie);
+  assert.equal(unbound.data.ok, true);
+  const afterUnbind = await request("/api/auth/identities", undefined, legacyLogin.cookie, "GET");
+  assert.equal(afterUnbind.data.email, null);
+  const repeatedUnbind = await request("/api/auth/email/unbind", { password }, legacyLogin.cookie);
+  assert.equal(repeatedUnbind.response.status, 404);
+  await seedCode("bind", "changed@example.test", "678901");
+  const rebound = await request("/api/auth/email/bind", { email: "changed@example.test", code: "678901", password }, legacyLogin.cookie);
+  assert.equal(rebound.data.ok, true);
   await seedCode("reset", "changed@example.test", "567890");
   const reset = await request("/api/auth/email/reset-password", { email: "changed@example.test", code: "567890", password: nextPassword });
   assert.equal(reset.data.ok, true);
@@ -107,7 +119,7 @@ try {
   assert.equal(resetLogin.data.userType, "user");
   const googleUnconfigured = await request("/api/auth/google/start", undefined, "", "GET");
   assert.equal(googleUnconfigured.response.status, 503);
-  console.log("Isolated auth smoke test passed: registration, password/email/OTP login, session revoke, disabled account, password change/reset, legacy binding, email change, OTP replay and Google-disabled behavior.");
+  console.log("Isolated auth smoke test passed: registration, password/email/OTP login, session revoke, disabled account, password change/reset, legacy binding, email change/unbind/rebind, OTP replay and Google-disabled behavior.");
 } finally {
   await Promise.all([mongo.close(), redis.quit()]);
 }

@@ -6,9 +6,12 @@
         <span class="status-pill" :class="{ active: emailEnabled }">{{ emailEnabled ? '已启用' : '待启用' }}</span>
       </div>
       <p class="summary">当前邮箱：<strong>{{ identities.email || '尚未绑定' }}</strong></p>
-      <p v-if="!emailEnabled" class="hint-box">邮件服务尚未配置，绑定或更换邮箱暂不可用。</p>
-      <div v-else class="panel-fields">
-        <label for="security-email">{{ identities.email ? '新邮箱' : '邮箱' }}</label>
+      <p v-if="!emailEnabled && !identities.email" class="hint-box">邮件服务尚未配置，邮箱绑定暂不可用。</p>
+      <button v-if="identityReady && !identities.email && emailEnabled && !emailFormOpen" class="btn primary" type="button" :disabled="busy" @click="openEmailForm">绑定</button>
+      <button v-if="identityReady && identities.email && !emailUnbindOpen" class="btn secondary" type="button" :disabled="busy" @click="openEmailUnbind">解除绑定</button>
+      <p v-if="emailNotice" role="status" class="feedback">{{ emailNotice }}</p>
+      <div v-if="!identities.email && emailEnabled && emailFormOpen" class="panel-fields">
+        <label for="security-email">邮箱</label>
         <input id="security-email" v-model="email" type="email" autocomplete="email" placeholder="请输入邮箱" :disabled="sendingBindCode" />
         <label for="security-password">当前密码</label>
         <input id="security-password" v-model="password" type="password" autocomplete="current-password" placeholder="用于确认本人操作" :disabled="sendingBindCode" />
@@ -18,8 +21,16 @@
         <p v-if="sendMessage" :role="sendError ? 'alert' : 'status'" class="feedback" :class="{ error: sendError }">{{ sendMessage }}</p>
         <label for="security-code">邮箱验证码</label>
         <input id="security-code" v-model="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" />
-        <button class="btn primary" type="button" :disabled="busy || sendingBindCode || !/^\d{6}$/.test(code.trim()) || !validEmail || !password || sameEmailBound" @click="bindEmail">{{ busy ? '处理中...' : identities.email ? '更换邮箱' : '绑定邮箱' }}</button>
+        <button class="btn primary" type="button" :disabled="busy || sendingBindCode || !/^\d{6}$/.test(code.trim()) || !validEmail || !password || sameEmailBound" @click="bindEmail">{{ busy ? '处理中...' : '确认绑定' }}</button>
         <p v-if="bindMessage" :role="bindError ? 'alert' : 'status'" class="feedback" :class="{ error: bindError }">{{ bindMessage }}</p>
+        <button class="btn secondary" type="button" :disabled="busy || sendingBindCode" @click="closeEmailForm">取消</button>
+      </div>
+      <div v-if="identities.email && emailUnbindOpen" class="panel-fields">
+        <label for="security-unbind-password">当前密码</label>
+        <input id="security-unbind-password" v-model="unbindPassword" type="password" autocomplete="current-password" placeholder="用于确认本人操作" :disabled="busy" />
+        <button class="btn primary" type="button" :disabled="busy || unbindPassword.length < 8" @click="unbindEmail">{{ busy ? '处理中...' : '确认解除绑定' }}</button>
+        <p v-if="unbindMessage" :role="unbindError ? 'alert' : 'status'" class="feedback" :class="{ error: unbindError }">{{ unbindMessage }}</p>
+        <button class="btn secondary" type="button" :disabled="busy" @click="closeEmailUnbind">取消</button>
       </div>
     </section>
 
@@ -87,8 +98,15 @@ const identities = ref<{ email: string | null; google: boolean }>({ email: null,
 const sessions = ref<SessionItem[]>([]);
 const googleEnabled = ref(false);
 const emailEnabled = ref(false);
+const identityReady = ref(false);
+const emailFormOpen = ref(false);
+const emailUnbindOpen = ref(false);
+const emailNotice = ref('');
 const email = ref('');
 const password = ref('');
+const unbindPassword = ref('');
+const unbindMessage = ref('');
+const unbindError = ref(false);
 const sendingBindCode = ref(false);
 const sendMessage = ref('');
 const sendError = ref(false);
@@ -119,11 +137,40 @@ const error = ref(false);
 async function load() {
   try {
     identities.value = await api('/api/auth/identities');
+    identityReady.value = true;
     sessions.value = (await api<{ sessions: SessionItem[] }>('/api/auth/sessions')).sessions;
     const config = await api<{ googleEnabled?: boolean; emailEnabled?: boolean }>('/config');
     googleEnabled.value = Boolean(config.googleEnabled);
     emailEnabled.value = Boolean(config.emailEnabled);
   } catch (e) { message.value = (e as Error).message; error.value = true; }
+}
+
+function openEmailForm() {
+  emailNotice.value = '';
+  emailFormOpen.value = true;
+}
+
+function closeEmailForm() {
+  emailFormOpen.value = false;
+  email.value = '';
+  password.value = '';
+  code.value = '';
+  sendMessage.value = '';
+  bindMessage.value = '';
+  turnstileToken.value = '';
+}
+
+function openEmailUnbind() {
+  emailNotice.value = '';
+  unbindMessage.value = '';
+  unbindPassword.value = '';
+  emailUnbindOpen.value = true;
+}
+
+function closeEmailUnbind() {
+  emailUnbindOpen.value = false;
+  unbindPassword.value = '';
+  unbindMessage.value = '';
 }
 
 async function action(task: () => Promise<void>) {
@@ -175,14 +222,30 @@ async function bindEmail() {
   bindMessage.value = '正在验证邮箱...';
   bindError.value = false;
   try {
-    await api('/api/auth/email/bind', { method: 'POST', body: JSON.stringify({ email: normalizedEmail.value, code: code.value.trim(), password: password.value }) });
-    await load();
-    bindMessage.value = '邮箱已验证并绑定';
-    code.value = '';
-    password.value = '';
+    const result = await api<{ email: string }>('/api/auth/email/bind', { method: 'POST', body: JSON.stringify({ email: normalizedEmail.value, code: code.value.trim(), password: password.value }) });
+    identities.value = { ...identities.value, email: result.email };
+    closeEmailForm();
+    emailNotice.value = '邮箱已验证并绑定';
   } catch (e) {
     bindMessage.value = (e as Error).message;
     bindError.value = true;
+  } finally {
+    busy.value = false;
+  }
+}
+async function unbindEmail() {
+  if (busy.value || !identities.value.email || unbindPassword.value.length < 8) return;
+  busy.value = true;
+  unbindMessage.value = '正在解除绑定...';
+  unbindError.value = false;
+  try {
+    await api('/api/auth/email/unbind', { method: 'POST', body: JSON.stringify({ password: unbindPassword.value }) });
+    identities.value = { ...identities.value, email: null };
+    closeEmailUnbind();
+    emailNotice.value = '邮箱已解除绑定';
+  } catch (e) {
+    unbindMessage.value = (e as Error).message;
+    unbindError.value = true;
   } finally {
     busy.value = false;
   }

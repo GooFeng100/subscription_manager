@@ -9,7 +9,7 @@
 | 新用户注册 | `/register`：用户名、邮箱、密码、六位邮箱验证码；`POST /api/auth/email/register-code` 与原 `/api/auth/register`。 |
 | 密码登录 | `/login`：用户名或已验证邮箱 + 密码；管理员仍使用原账号。 |
 | 邮箱免密登录 | `POST /api/auth/email/login-code`、`POST /api/auth/email/login`。 |
-| 老用户绑定或更换邮箱 | `/account/security`；`POST /api/auth/email/bind-code`、`POST /api/auth/email/bind`，两步都核对当前密码。 |
+| 老用户绑定/解除绑定邮箱 | `/account/security`；绑定使用 `POST /api/auth/email/bind-code`、`POST /api/auth/email/bind`，两步都核对当前密码；解绑使用 `POST /api/auth/email/unbind`，核对当前密码。后端绑定接口仍支持更换邮箱，但页面引导先解绑再绑定。 |
 | 密码找回 | `/forgot-password`；验证码核对后修改 `users.password_hash` 并撤销全部用户会话。 |
 | Google 登录/注册 | `GET /api/auth/google/start` → `/api/auth/google/callback`；首次登录进入 `/google/setup`，设置用户名和真实备用密码。 |
 | Google 绑定/解绑 | `/account/security`；绑定前核对当前密码，Google `sub` 唯一，解绑前核对当前密码。不会因邮箱相同自动合并账号。 |
@@ -19,9 +19,9 @@
 
 ## 运行配置
 
-当前仅在 `/srv/projects/subscription-manager` 的本地开发环境以兼容模式运行和验证，尚未推送到公网服务器。邮件和 Google 凭据尚未配置，因此 `/config` 返回 `emailEnabled:false`、`googleEnabled:false`；新注册沿用用户名和密码，登录仍用用户名和密码。配置完整邮件服务后，新注册自动要求用户名、邮箱、密码和六位邮箱验证码。
+当前仅在 `/srv/projects/subscription-manager` 的本地开发环境运行和验证，尚未推送到公网服务器。Resend 邮件已在本地配置并验证真实收件，`/config` 返回 `emailEnabled:true`；Google 凭据尚未配置，`googleEnabled:false`。新注册要求用户名、邮箱、密码和六位邮箱验证码；旧用户继续可用用户名和原密码登录。
 
-登录、注册和用户端页面已沿用现有卡片布局整合新功能：登录页共用“用户名或邮箱”输入框，输入邮箱后才显示密码/验证码选择；表单外只保留带 Google 彩色图标的额外登录入口，注册页没有额外 Google 按钮。服务未配置时对应入口显示“待启用”且无法提交。账号安全页集中展示邮箱、Google、修改密码和登录设备；邮箱绑定发送结果与错误在表单内显示，发送中禁用按钮，成功后显示 5 分钟重发倒计时。订阅控制台提供账号安全入口；原 `/password` 地址跳转到账户安全页。管理员页面不在本轮修改范围内。
+登录、注册和用户端页面已沿用现有卡片布局整合新功能：登录页共用“用户名或邮箱”输入框，输入邮箱后才显示密码/验证码选择；表单外只保留带 Google 彩色图标的额外登录入口，注册页没有额外 Google 按钮。服务未配置时对应入口显示“待启用”且无法提交。账号安全页集中展示邮箱、Google、修改密码和登录设备；未绑定邮箱时只显示“绑定”，点击后才展开密码和验证码表单；绑定后只显示“解除绑定”，点击后仅展开当前密码确认，成功后回到未绑定状态。发送结果与错误在表单内显示，发送中禁用按钮，成功后显示 5 分钟重发倒计时。订阅控制台提供账号安全入口；原 `/password` 地址跳转到账户安全页。管理员页面不在本轮修改范围内。
 
 启用完整认证能力前，应在现有 `.env` 设置以下值，并完成真实服务验收：
 
