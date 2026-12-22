@@ -11,7 +11,7 @@
 
     <div class="filters">
       <input id="admin-users-filter-username" name="adminUsersFilterUsername" v-model="qUsername" placeholder="筛选用户名" />
-      <input id="admin-users-filter-contact" name="adminUsersFilterContact" v-model="qContact" placeholder="筛选联系方式" />
+      <input id="admin-users-filter-email" name="adminUsersFilterEmail" v-model="qEmail" placeholder="筛选邮箱" />
       <select id="admin-users-filter-status" name="adminUsersFilterStatus" v-model="qStatus">
         <option value="">全部状态</option>
         <option value="inactive">inactive</option>
@@ -27,9 +27,8 @@
       <table class="table">
         <thead>
           <tr>
-            <th>用户编号</th>
             <th>用户名</th>
-            <th>联系方式</th>
+            <th>邮箱</th>
             <th>到期日</th>
             <th>实际失效日</th>
             <th>状态</th>
@@ -41,9 +40,8 @@
         </thead>
         <tbody>
           <tr v-for="u in filteredItems" :key="u.id">
-            <td class="mono">{{ u.id }}</td>
             <td class="user">{{ u.username }}</td>
-            <td>{{ u.contact || '-' }}</td>
+            <td>{{ u.email || '-' }}</td>
             <td>
               <div class="day-cell">
                 <span>{{ fmtDay(u.expire_at) }}</span>
@@ -70,7 +68,7 @@
             </td>
           </tr>
           <tr v-if="filteredItems.length === 0" class="empty-row">
-            <td colspan="10">暂无用户数据</td>
+            <td colspan="9">暂无用户数据</td>
           </tr>
         </tbody>
       </table>
@@ -84,7 +82,7 @@
         </div>
         <div class="modal-body view-grid">
           <div class="field"><span>用户名</span><div class="value">{{ selected?.username || '-' }}</div></div>
-          <div class="field"><span>联系方式</span><div class="value">{{ selected?.contact || '-' }}</div></div>
+          <div class="field"><span>邮箱</span><div class="value">{{ selected?.email || '-' }}</div></div>
           <div class="field"><span>到期时间</span><div class="value">{{ fmtDay(selected?.expire_at) }}</div></div>
           <div class="field"><span>实际失效时间</span><div class="value">{{ fmtDay(selected?.disable_after) }}</div></div>
           <div class="field"><span>节点组</span><div class="value">{{ groupName(selected?.nodeGroupId) }}</div></div>
@@ -134,7 +132,7 @@
             </div>
             <span v-if="editFieldError.password" class="field-error-bubble">{{ editFieldError.password }}</span>
           </label>
-          <label class="field"><span>联系方式</span><input id="admin-user-edit-contact" name="adminUserEditContact" class="edit-input" v-model="editForm.contact" placeholder="邮箱或手机号（可选）" /></label>
+          <label class="field"><span>邮箱</span><input id="admin-user-edit-email" name="adminUserEditEmail" class="edit-input" v-model="editForm.email" type="email" placeholder="未绑定（可选）" /><small class="email-hint">保存后将作为已绑定邮箱，可用于登录及找回密码；留空会解除绑定。</small></label>
           <label class="field"><span>到期时间</span><input id="admin-user-edit-expire-at" name="adminUserEditExpireAt" class="edit-input" v-model="editForm.expire_at" type="date" /></label>
           <label class="field"><span>节点组</span><select v-model="editForm.nodeGroupId" class="edit-input"><option v-for="group in nodeGroups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
           <div class="field token-field" @click.stop>
@@ -194,7 +192,7 @@
             </div>
             <span v-if="addFieldError.password" class="field-error-bubble">{{ addFieldError.password }}</span>
           </label>
-          <label>联系方式<input id="admin-user-add-contact" name="adminUserAddContact" v-model="addForm.contact" placeholder="邮箱或手机号（可选）" /></label>
+          <label>邮箱<input id="admin-user-add-email" name="adminUserAddEmail" v-model="addForm.email" type="email" placeholder="选填邮箱" /><small class="email-hint">填写后将作为已绑定邮箱，可用于登录及找回密码。</small></label>
           <label>到期时间<input id="admin-user-add-expire-at" name="adminUserAddExpireAt" v-model="addForm.expire_at" type="date" /></label>
           <label>节点组<select v-model="addForm.nodeGroupId"><option v-for="group in nodeGroups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
           <label>备注<textarea id="admin-user-add-note" name="adminUserAddNote" v-model="addForm.note" rows="3" placeholder="选填，添加用户相关备注信息"></textarea></label>
@@ -232,7 +230,7 @@ type Item = {
   id: string;
   username: string;
   nodeGroupId: string | null;
-  contact?: string | null;
+  email?: string | null;
   note?: string | null;
   status: 'inactive' | 'active' | 'grace' | 'expired' | 'disabled' | string;
   expire_at: string | null;
@@ -247,7 +245,7 @@ const defaultGroupId = computed(() => nodeGroups.value.find((group) => group.is_
 function groupName(id?: string | null) { return nodeGroups.value.find((group) => group.id === id)?.name || '未指定'; }
 const error = ref('');
 const qUsername = ref('');
-const qContact = ref('');
+const qEmail = ref('');
 const qStatus = ref('');
 
 const viewOpen = ref(false);
@@ -263,14 +261,14 @@ const editError = ref('');
 const addFieldError = ref<{ username?: string; password?: string }>({});
 const editFieldError = ref<{ password?: string }>({});
 
-const editForm = ref({ username: '', password: '', contact: '', status: 'inactive', expire_at: '', disable_after: '', sub_token: '', note: '', nodeGroupId: '' });
-const addForm = ref({ username: '', password: '', contact: '', expire_at: '', note: '', nodeGroupId: '' });
+const editForm = ref({ username: '', password: '', email: '', status: 'inactive', expire_at: '', disable_after: '', sub_token: '', note: '', nodeGroupId: '' });
+const addForm = ref({ username: '', password: '', email: '', expire_at: '', note: '', nodeGroupId: '' });
 
 const filteredItems = computed(() => items.value.filter((u) => {
   const okUsername = qUsername.value ? u.username.toLowerCase().includes(qUsername.value.toLowerCase()) : true;
-  const okContact = qContact.value ? (u.contact || '').toLowerCase().includes(qContact.value.toLowerCase()) : true;
+  const okEmail = qEmail.value ? (u.email || '').toLowerCase().includes(qEmail.value.toLowerCase()) : true;
   const okStatus = qStatus.value ? u.status === qStatus.value : true;
-  return okUsername && okContact && okStatus;
+  return okUsername && okEmail && okStatus;
 }));
 
 function maskToken(token: string) {
@@ -317,6 +315,11 @@ function statusLabel(status: string) {
   return status;
 }
 
+function validOptionalEmail(value: string) {
+  const email = value.trim();
+  return !email || (email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+}
+
 function openView(u: Item) {
   selected.value = { ...u };
   viewOpen.value = true;
@@ -327,7 +330,7 @@ function openEdit(u: Item) {
   editForm.value = {
     username: u.username,
     password: '',
-    contact: u.contact || '',
+    email: u.email || '',
     status: u.status,
     expire_at: (u.expire_at || '').slice(0, 10),
     disable_after: (u.disable_after || '').slice(0, 10),
@@ -343,6 +346,11 @@ function openEdit(u: Item) {
 
 async function submitEdit() {
   if (!selected.value) return;
+  if (!validOptionalEmail(editForm.value.email)) {
+    editError.value = '请输入正确的邮箱地址';
+    document.getElementById('admin-user-edit-email')?.focus();
+    return;
+  }
   if (editForm.value.password.trim()) {
     const pErr = validatePassword(editForm.value.password.trim());
     if (pErr) {
@@ -354,11 +362,12 @@ async function submitEdit() {
   editFieldError.value = {};
   try {
     const payload: Record<string, unknown> = {
-      contact: editForm.value.contact.trim() || null,
       expire_at: editForm.value.expire_at || null,
       note: editForm.value.note.trim() || null,
       nodeGroupId: editForm.value.nodeGroupId
     };
+    const email = editForm.value.email.trim().toLowerCase();
+    if (email !== (selected.value.email || '').toLowerCase()) payload.email = email || null;
     if (editForm.value.password.trim()) {
       payload.password = editForm.value.password.trim();
     }
@@ -390,7 +399,7 @@ async function resetTokenInEdit() {
 }
 
 function openAdd() {
-  addForm.value = { username: '', password: '', contact: '', expire_at: '', note: '', nodeGroupId: defaultGroupId.value };
+  addForm.value = { username: '', password: '', email: '', expire_at: '', note: '', nodeGroupId: defaultGroupId.value };
   showAddPassword.value = false;
   addError.value = '';
   addFieldError.value = {};
@@ -408,6 +417,11 @@ async function submitAdd() {
     addFieldError.value.password = pErr;
     return;
   }
+  if (!validOptionalEmail(addForm.value.email)) {
+    addError.value = '请输入正确的邮箱地址';
+    document.getElementById('admin-user-add-email')?.focus();
+    return;
+  }
   addError.value = '';
   addFieldError.value = {};
   try {
@@ -416,7 +430,7 @@ async function submitAdd() {
       body: JSON.stringify({
         username: addForm.value.username.trim(),
         password: addForm.value.password,
-        contact: addForm.value.contact.trim() || null,
+        email: addForm.value.email.trim().toLowerCase() || null,
         expire_at: addForm.value.expire_at || null,
         note: addForm.value.note.trim() || null,
         nodeGroupId: addForm.value.nodeGroupId
@@ -584,6 +598,7 @@ tbody tr:has(.actions button:hover) { background: #edf4ff; }
 .field { display: grid; gap: 6px; }
 .field > span { color: #475569; font-size: 12px; }
 .value { border: 1px solid #cbd5e1; border-radius: 8px; background: #f3f5fb; padding: 10px 12px; color: #1f2937; min-height: 18px; display: flex; align-items: center; }
+.email-hint { color: #64748b; font-size: 11px; line-height: 1.4; }
 .edit-input-shell { position: relative; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; min-height: 40px; box-sizing: border-box; }
 .edit-input { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #1f2937; min-height: 40px; padding: 8px 10px; font-size: 14px; font-family: inherit; }
 .token-field { grid-column: 1 / -1; }

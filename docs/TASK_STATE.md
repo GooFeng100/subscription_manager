@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 管理员用户邮箱与隐藏编号
+
+- 当前目标与完成状态：按用户要求，将管理后台用户列表、筛选、详情、新增及修改表单中的“联系方式”改为实际绑定邮箱，并隐藏列表中的用户编号。管理员设置的邮箱会同步到邮箱身份，可用于登录和找回密码；清空会解除绑定。代码已完成并更新本地 app/web，未推送公网。
+- 文件变更与关键命令：`frontend/src/pages/AdminUsersPage.vue` 使用 `email` 字段、隐藏编号列、调整空表格列数、邮箱筛选和新增/修改表单，并提示管理员设置邮箱的认证作用。`backend/src/routes/stage2.ts` 从 `user_identities` 批量读取有效邮箱身份，新增/修改邮箱时维护身份记录并检查唯一性，删除用户时清理身份；旧 `users.contact` 保留历史数据但不再作为邮箱展示。`backend/test/auth-smoke.mjs` 增加管理员邮箱新增、列表、修改、冲突、解绑和删除回归；更新 `docs/auth-module/README.md` 及本文件。在 `/srv/projects/subscription-manager` 运行 `docker compose -f compose.yaml build app web`、隔离认证接口测试、`docker compose -f compose.yaml up -d --no-deps app web`、Playwright 管理页面模拟测试、`curl` 健康/页面、`docker compose ps` 与 `git diff --check`。浏览器脚本位于项目忽略目录 `backups/auth-ui-20261223/admin-user-email.mjs`。
+- Docker/容器状态：本地 app/web 已重建并运行，subconverter 沿用原容器；`/health` HTTP 200，Mongo、Redis connected。隔离测试 app、Mongo、Redis 已停止；公网服务器未触碰。
+- API/界面状态：隔离测试确认管理员创建邮箱身份后列表返回规范化邮箱，修改/清空同步身份，重复邮箱返回 409，删除用户清理身份；原认证回归通过。浏览器模拟确认编号列不显示、历史联系方式不冒充邮箱、邮箱筛选与查看/修改/新增入口一致，390px 新增弹窗位于视口内且无页面横向溢出。浏览器写入接口均被拦截；本地真实用户数据未修改。
+- 下一步与阻点：用户刷新本地 `/admin/users` 可检查新界面；继续本地开发，全部完成后再推送公网。当前无阻点。
+
 ## 2026-12-23 注册按钮未满足要求时的提示
 
 - 当前目标与完成状态：按用户截图反馈，注册页在用户名、邮箱验证码或密码等要求未满足时，点击“注册”会显示首个具体错误并聚焦对应输入框；提交中仍禁用按钮，防止重复请求。代码已完成并更新本地 web，未推送公网。

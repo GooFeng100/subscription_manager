@@ -137,7 +137,32 @@ try {
   assert.equal(resetLogin.data.userType, "user");
   const googleUnconfigured = await request("/api/auth/google/start", undefined, "", "GET");
   assert.equal(googleUnconfigured.response.status, 503);
-  console.log("Isolated auth smoke test passed: unbound/disabled email code rejection, registration, password/email/OTP login, session revoke, disabled account, password change/reset, legacy binding, email change/unbind/rebind, OTP replay and Google-disabled behavior.");
+
+  const adminLogin = await request("/api/auth/login", { username: "isolatedadmin", password: "IsolatedAdminPass123" });
+  assert.equal(adminLogin.data.userType, "admin");
+  const adminCookie = adminLogin.cookie;
+  const adminCreated = await request("/api/admin/users", { username: "adminemail01", password, email: "Admin@Example.test" }, adminCookie);
+  assert.equal(adminCreated.response.status, 201);
+  assert.equal(adminCreated.data.item.email, "admin@example.test");
+  const adminUserId = adminCreated.data.item.id;
+  assert.equal(await db.collection("user_identities").countDocuments({ user_id: new ObjectId(adminUserId), provider: "email", provider_subject: "admin@example.test", status: "active" }), 1);
+  const adminList = await request("/api/admin/users", undefined, adminCookie, "GET");
+  assert.equal(adminList.data.items.find((item) => item.id === adminUserId)?.email, "admin@example.test");
+  assert.equal(adminList.data.items.find((item) => item.id === String(user._id))?.email, email);
+  const conflict = await request(`/api/admin/users/${adminUserId}`, { email }, adminCookie, "PATCH");
+  assert.equal(conflict.response.status, 409);
+  const adminChanged = await request(`/api/admin/users/${adminUserId}`, { email: "ChangedAdmin@Example.test" }, adminCookie, "PATCH");
+  assert.equal(adminChanged.response.status, 200);
+  assert.equal(adminChanged.data.item.email, "changedadmin@example.test");
+  const adminUnbound = await request(`/api/admin/users/${adminUserId}`, { email: null }, adminCookie, "PATCH");
+  assert.equal(adminUnbound.data.item.email, null);
+  assert.equal(await db.collection("user_identities").countDocuments({ user_id: new ObjectId(adminUserId), provider: "email" }), 0);
+  const adminRebound = await request(`/api/admin/users/${adminUserId}`, { email: "rebound@example.test" }, adminCookie, "PATCH");
+  assert.equal(adminRebound.data.item.email, "rebound@example.test");
+  const adminDeleted = await request(`/api/admin/users/${adminUserId}`, {}, adminCookie, "DELETE");
+  assert.equal(adminDeleted.response.status, 200);
+  assert.equal(await db.collection("user_identities").countDocuments({ user_id: new ObjectId(adminUserId) }), 0);
+  console.log("Isolated auth smoke test passed: email code rejection, registration/login, binding/reset, session handling, and admin email create/list/change/unbind/delete.");
 } finally {
   await Promise.all([mongo.close(), redis.quit()]);
 }
