@@ -78,7 +78,13 @@ post("/email/login", async (req, res) => {
 get("/identities", requireUser, async (req, res) => {
   const user = await usersCol().findOne({ _id: new ObjectId(req.session.userId) });
   const identities = await userIdentitiesCol().find({ user_id: new ObjectId(req.session.userId), status: "active" }).toArray();
-  return res.json({ email: identities.find((item) => item.provider === "email")?.provider_subject ?? null, google: identities.some((item) => item.provider === "google"), hasPassword: Boolean(user?.password_hash) });
+  const google = identities.find((item) => item.provider === "google");
+  return res.json({
+    email: identities.find((item) => item.provider === "email")?.provider_subject ?? null,
+    google: Boolean(google),
+    googleEmail: google?.provider_email ?? null,
+    hasPassword: Boolean(user?.password_hash)
+  });
 });
 
 post("/email/bind-code", requireUser, async (req, res) => {

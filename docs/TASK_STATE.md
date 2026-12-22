@@ -1,5 +1,29 @@
 # TASK_STATE
 
+## 2026-12-23 Google 绑定邮箱显示与用户名缩短
+
+- 当前目标与完成状态：用户已通过真实 Google 授权登录，并要求账户安全页显示所绑 Google 账号、缩短 Google 自动生成的用户名。代码、本地构建、隔离接口测试和本地部署已完成；已存在的旧长用户名及 Google 邮箱展示需该账号再次 Google 登录后由真实授权信息补齐，尚待用户确认界面。
+- 文件变更与关键命令：`backend/src/lib/db.ts` 为 Google 身份增加独立的 `provider_email`；`backend/src/routes/google-auth.ts` 在授权绑定/注册时保存 Google 邮箱，后续 Google 登录刷新邮箱，并将可确认的旧版长用户名改为邮箱 `@` 前缀生成的短名；新账号同样优先使用该前缀，不符合原用户名格式或发生冲突时补前缀/短随机后缀；`backend/src/routes/email-auth.ts` 本人身份接口返回 `googleEmail`；`frontend/src/pages/AccountSecurityPage.vue` 展示已绑 Google 邮箱；`backend/test/google-direct-login.mjs` 新增邮箱返回、旧名缩短、用户名冲突检查；更新 `docs/auth-module/README.md` 和本文件。在 `/srv/projects/subscription-manager` 执行 `docker compose build app web`、创建并运行临时隔离 Mongo/Redis/app 容器测试、清理隔离容器及网络、`docker compose up -d --no-deps app web`、本地 `/health`、`/config`、`/login`、Google 授权入口检查、`docker compose ps`、`git diff --check`。未改动真实用户数据，也未推送公网。
+- Docker/容器状态：本地 app、web、subconverter 均运行；临时 `sm_google_verify_20261223` 网络和测试容器已移除；`/health` HTTP 200，Mongo/Redis 均 connected。
+- API/界面状态：隔离 Google OAuth 接口测试通过首次用户名取邮箱前缀、冲突时补短后缀、旧版长名再次登录后缩短、Google 身份邮箱供本人查看、既有账号绑定、无密码邮箱绑定、管理员仅显示经验证码绑定邮箱等流程；前端已构建并部署，产物包含 Google 账号显示。`/config` 返回 `googleEnabled:true`，授权入口 302 并使用 `http://localhost:8084/api/auth/google/callback`。真实授权曾由用户验证成功，本轮改动后的真实账号显示和改名仍待用户再登录确认。
+- 下一步与阻点：用户在浏览器端保持 SSH 隧道，退出当前账号后再次点击 Google 登录；账户安全页应显示 Google 邮箱，订阅页应显示缩短后的用户名。旧账号首次重新授权前仍因数据库尚无 Google 邮箱元数据而显示提示文字。Google 邮箱只供展示，不自动成为本站验证码绑定邮箱；原用户 ID、授权及订阅 token 不变。
+
+## 2026-12-23 Google 本地回调跨设备访问说明
+
+- 当前目标与完成状态：用户指出浏览器与 Ubuntu/PVE 虚拟机不在同一台设备，直接从浏览器打开 `localhost` 无法访问虚拟机。已确认本地可行方案为从浏览器设备通过 SSH 转发 `localhost:8084` 到虚拟机 `192.168.10.5:8084`；当前 `.env` 和 Google Cloud 的 `localhost` OAuth 地址可沿用，无需将开发服务推送公网。真实 Google 浏览器授权仍待用户通过隧道验证。
+- 文件变更与关键命令：本轮仅更新本文件。于项目目录执行 `hostname -I`、`getent ahostsv4 sub.889100.xyz`、本地及域名 HTTP HEAD 请求、`docker ps`、`ss -ltn`、只读检查 `gateway-caddy` 的站点配置。未改动服务配置、凭据或其他项目。
+- Docker/容器状态：本轮未重建或重启；先前 app、web、subconverter 均在运行。网关 `gateway-caddy` 将宿主机 `8084` 转发到本项目 web/app；虚拟机 SSH 监听 `22`。
+- API/界面状态：`http://192.168.10.5:8084/login` 返回 HTTP 200；`sub.889100.xyz` 解析到 Cloudflare 地址，本轮 HTTP HEAD 获 Cloudflare 挑战响应，不能据此认定该域名通向本地虚拟机。Google Web OAuth 不能将普通局域网 HTTP IP 用作 Web 回调。此前本地 `/config` 显示 `googleEnabled:true`，Google 入口回调为 `http://localhost:8084/api/auth/google/callback`。
+- 下一步与阻点：用户在实际浏览器所在电脑运行 `ssh -N -L 8084:127.0.0.1:8084 gf@192.168.10.5`，保持连接并访问 `http://localhost:8084/login` 进行真实授权。若不使用 SSH 隧道，需要另配指向本地虚拟机且浏览器信任的 HTTPS 域名，并同步更新 Google Cloud 与 `.env`。
+
+## 2026-12-23 本地启用 Google OAuth 凭据
+
+- 当前目标与完成状态：用户已将 Google Web OAuth Client ID/Secret 写入本地 `.env`；已清理重复的 `APP_BASE_URL`，保留 `http://localhost:8084`，并重建本地 web、重启 app/web。Google 登录入口已启用，真实浏览器授权及 Google 回调成功与否仍待用户在可访问该 localhost 的浏览器完成。
+- 文件变更与关键命令：仅修改本地、Git 忽略的 `.env`（删除旧的局域网 IP `APP_BASE_URL` 重复项，不输出或改动密钥）和本文件。于 `/srv/projects/subscription-manager` 执行 `docker compose config --format json`（仅输出非敏感配置检查结果）、`docker compose build web`、`docker compose up -d --no-deps app web`、`docker compose ps`、本地 `/health`、`/config`、`/api/auth/google/start` 请求；未推送公网或修改数据库。
+- Docker/容器状态：本地 app、web、subconverter 均运行；`/health` HTTP 200，Mongo 与 Redis 均 connected。
+- API/界面状态：`/config` HTTP 200，`googleEnabled:true`；Google 授权入口返回 302 至 `accounts.google.com`，携带 Client ID、state 和精确回调 `http://localhost:8084/api/auth/google/callback`。前端已按 `http://localhost:8084` 重新构建。未进行真实 Google 账号授权，因此尚不能认定完整登录链路通过。运行时设置的 `appBaseUrl` 仍为 `https://sub.889100.xyz`，Google OAuth 回调由 `.env` 的 `APP_BASE_URL` 决定。
+- 下一步与阻点：用户需在能通过 `http://localhost:8084` 访问此项目的浏览器打开登录页并点击 Google 登录，确认授权及返回。若浏览器位于另一台设备，需先设置本地端口转发，或将本地测试改为可用的 HTTPS 域名并同步修改 Google Cloud 的来源、回调及 `.env`。真实登录测试前没有其他配置阻点。
+
 ## 2026-12-23 Google 授权直接登录与已有账号绑定
 
 - 当前目标与完成状态：按用户新决定，首次 Google 授权不再要求填写用户名或密码，直接创建账号并登录；登录页保留 Google 入口，注册页不增加入口，已有账号在账户安全页输入当前密码后可授权绑定。代码、本地构建、隔离接口及浏览器验证完成，本地 app/web 已更新；真实 Google 登录尚未启用，等待 Web OAuth 凭据和合法回调地址。公网服务器未推送。

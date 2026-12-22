@@ -11,15 +11,15 @@
 | 邮箱免密登录 | `POST /api/auth/email/login-code`、`POST /api/auth/email/login`。 |
 | 老用户绑定/解除绑定邮箱 | `/account/security`；绑定使用 `POST /api/auth/email/bind-code`、`POST /api/auth/email/bind`，有密码账号两步都核对当前密码；Google 首次注册的无密码账号凭已登录会话与邮箱验证码绑定。解绑在页面二次确认后调用 `POST /api/auth/email/unbind`，提交 `confirm:true`，无需密码。后端绑定接口仍支持更换邮箱，但页面引导先解绑再绑定。 |
 | 密码找回 | `/forgot-password`；验证码核对后修改 `users.password_hash` 并撤销全部用户会话。 |
-| Google 登录/注册 | `GET /api/auth/google/start` → `/api/auth/google/callback`；首次授权自动生成本站用户名并创建无密码账号，直接登录。Google 邮箱不自动成为本站已绑定邮箱。 |
-| Google 绑定/解绑 | `/account/security`；已有账号输入当前密码后进行 Google 授权绑定，Google `sub` 唯一；解绑需当前密码，无密码账号须先绑定邮箱并通过验证码设置密码。不会因邮箱相同自动合并账号。 |
+| Google 登录/注册 | `GET /api/auth/google/start` → `/api/auth/google/callback`；首次授权以 Google 邮箱 `@` 前的部分生成本站用户名（遵守原用户名格式与唯一性，冲突时加短后缀），创建无密码账号并直接登录。旧版自动生成的长用户名在下一次 Google 登录时安全缩短。Google 邮箱不自动成为本站已绑定邮箱。 |
+| Google 绑定/解绑 | `/account/security`；已有账号输入当前密码后进行 Google 授权绑定，Google `sub` 唯一，页面显示授权账号邮箱；解绑需当前密码，无密码账号须先绑定邮箱并通过验证码设置密码。不会因邮箱相同自动合并账号。 |
 | 设备管理 | `GET /api/auth/sessions`、`DELETE /api/auth/sessions/:id`、`POST /api/auth/sessions/revoke-others`；公开设备 ID 是 Session ID 的 SHA-256 摘要。 |
 
 验证码存于 Redis，HMAC 哈希、五分钟有效、三次尝试、原子单次消费；同一邮箱同一用途一分钟后可重发，新码发出后旧码失效，发送请求另按邮箱/IP 限流。登录和找回密码请求在发信前核对有效的邮箱绑定和账号状态：未绑定返回 404“邮箱未绑定”，禁用账号返回 403“账号已禁用”，均不发送邮件或启动重发倒计时。登录 Session 改为 Redis 存储，登录时重新生成 Session ID；受保护接口每次核对当前用户/管理员状态。密码变更、找回可撤销会话。新增变更请求检查 Origin 和 `Sec-Fetch-Site`；邮箱验证码请求可启用 Turnstile 服务端验证。Google OAuth 使用 state、PKCE、nonce，并验证 Google 签名、issuer、audience、期限及邮箱验证声明。
 
 ## 运行配置
 
-当前仅在 `/srv/projects/subscription-manager` 的本地开发环境运行和验证，尚未推送到公网服务器。Resend 邮件已在本地配置并验证真实收件，`/config` 返回 `emailEnabled:true`；Google 凭据尚未配置，`googleEnabled:false`。新注册要求用户名、邮箱、密码和六位邮箱验证码；旧用户继续可用用户名和原密码登录。
+当前仅在 `/srv/projects/subscription-manager` 的本地开发环境运行和验证，尚未推送到公网服务器。Resend 邮件已在本地配置并验证真实收件，Google 凭据已配置且用户通过 SSH 隧道完成真实 Google 授权登录。新注册要求用户名、邮箱、密码和六位邮箱验证码；旧用户继续可用用户名和原密码登录。
 
 登录、注册和用户端页面已沿用现有卡片布局整合新功能：登录页共用“用户名或邮箱”输入框，输入邮箱后才显示密码/验证码选择；表单外只保留带 Google 彩色图标的额外登录入口，注册页没有额外 Google 按钮。服务未配置时对应入口显示“待启用”且无法提交。注册按钮允许点击检查未满足的要求，并显示首个具体问题、聚焦对应输入框；提交过程中禁用以防重复注册。账号安全页集中展示邮箱、Google、修改密码和登录设备；已有账号可输入密码后使用 Google 授权绑定，Google 新用户无需当前密码即可凭邮箱验证码绑定邮箱。未绑定邮箱时只显示“绑定”，点击后才展开验证表单；绑定后只显示“解除绑定”，点击后出现二次确认提示，确认后解除绑定。Google 新用户绑定邮箱后，可在找回密码页凭验证码设置本站密码。登录、注册、绑定、找回密码的发信结果与错误均显示在验证码控件附近；发送中禁用按钮，成功后显示 1 分钟重发倒计时。订阅控制台提供账号安全入口；原 `/password` 地址跳转到账户安全页。
 
@@ -37,7 +37,7 @@
 | `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | 两项齐备才展示 Google 登录。Google Console 中精确登记 `<APP_BASE_URL 的 origin>/api/auth/google/callback`。本地测试可使用 `localhost` 回调或 HTTPS 域名；当前局域网 IP 的 HTTP 地址不符合 Google 回调地址规则。 |
 | `TURNSTILE_ENABLED=true`、`TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY` | 验证码发送入口启用 Turnstile；前端提交 token，服务端核对 success、hostname、action。 |
 
-`/config` 只返回公开的邮箱、Google、Turnstile 功能状态及 Turnstile Site Key，绝不返回私钥。邮箱和 Google 服务不开启时，旧用户名密码注册及登录仍可使用。新 Google 用户初始只有 Google 登录方式；如需邮箱验证码登录，应在账号安全页用验证码绑定邮箱，随后可通过找回密码流程设置本站密码。来源校验同时接受 `.env` 中的 `APP_BASE_URL` 和后台运行设置 `site_domain` 的 origin。
+`/config` 只返回公开的邮箱、Google、Turnstile 功能状态及 Turnstile Site Key，绝不返回私钥。邮箱和 Google 服务不开启时，旧用户名密码注册及登录仍可使用。Google 身份另存授权时返回的 Google 邮箱，仅在本人账户安全页展示；它不会被当作本站邮箱验证码绑定。旧 Google 身份在再次 Google 登录时补齐显示邮箱。新 Google 用户初始只有 Google 登录方式；如需邮箱验证码登录，应在账号安全页用验证码绑定邮箱，随后可通过找回密码流程设置本站密码。来源校验同时接受 `.env` 中的 `APP_BASE_URL` 和后台运行设置 `site_domain` 的 origin。
 
 ## 数据与发布
 
@@ -45,4 +45,4 @@
 
 ## 本地验证
 
-后端及前端构建已通过。`backend/test/auth-smoke.mjs` 只允许连接名称含 `sm_auth_check_*` 的隔离容器，覆盖注册、用户名和邮箱密码登录、邮箱 OTP、老用户绑定、邮箱更换、找回与改密、会话撤销、禁用状态、跨站 Origin 拒绝；`backend/test/google-direct-login.mjs` 使用隔离 Google 签名响应覆盖首次授权直接注册/登录、已有账号绑定、邮箱冲突、无密码邮箱绑定和设置密码。真实 Google 回调仍需配置凭据后验收。
+后端及前端构建已通过。`backend/test/auth-smoke.mjs` 只允许连接名称含 `sm_auth_check_*` 的隔离容器，覆盖注册、用户名和邮箱密码登录、邮箱 OTP、老用户绑定、邮箱更换、找回与改密、会话撤销、禁用状态、跨站 Origin 拒绝；`backend/test/google-direct-login.mjs` 使用隔离 Google 签名响应覆盖首次授权直接注册/登录、邮箱前缀用户名、用户名冲突、旧用户名缩短、Google 邮箱展示、已有账号绑定、邮箱冲突、无密码邮箱绑定和设置密码。用户已在本地通过真实 Google 授权登录；本轮调整后需再登录一次，以补齐旧账号的 Google 邮箱并缩短旧用户名。

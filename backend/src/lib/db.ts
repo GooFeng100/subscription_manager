@@ -46,6 +46,7 @@ export type UserIdentityDoc = {
   user_id?: ObjectId;
   provider: "email" | "google";
   provider_subject: string;
+  provider_email?: string;
   status: "pending" | "active";
   verified_at: Date;
   created_at: Date;

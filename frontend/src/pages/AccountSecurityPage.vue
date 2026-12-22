@@ -39,6 +39,7 @@
         <span class="status-pill" :class="{ active: googleEnabled }">{{ googleEnabled ? '已启用' : '待启用' }}</span>
       </div>
       <p class="summary">绑定状态：<strong>{{ identities.google ? '已绑定' : '尚未绑定' }}</strong></p>
+      <p v-if="identities.google" class="summary">Google 账号：<strong>{{ identities.googleEmail || '下次使用 Google 登录后显示' }}</strong></p>
       <p v-if="!googleEnabled && !identities.google" class="hint-box">Google 登录尚未配置，绑定功能暂不可用。</p>
       <p v-if="identities.google && !identities.hasPassword" class="hint-box">这是当前账号的登录方式。请先绑定邮箱并设置密码，再解除 Google 绑定。</p>
       <div v-if="(googleEnabled || identities.google) && identities.hasPassword" class="panel-fields">
@@ -99,7 +100,7 @@ import { redirectToLogin } from '../lib/auth-navigation';
 import googleIcon from '../assets/icons/google.png';
 
 type SessionItem = { id: string; current: boolean; ip: string | null; userAgent: string | null; loginAt: number | null };
-const identities = ref<{ email: string | null; google: boolean; hasPassword: boolean }>({ email: null, google: false, hasPassword: true });
+const identities = ref<{ email: string | null; google: boolean; googleEmail: string | null; hasPassword: boolean }>({ email: null, google: false, googleEmail: null, hasPassword: true });
 const sessions = ref<SessionItem[]>([]);
 const googleEnabled = ref(false);
 const emailEnabled = ref(false);
@@ -140,8 +141,8 @@ const error = ref(false);
 
 async function load() {
   try {
-    const current = await api<{ email: string | null; google: boolean; hasPassword?: boolean }>('/api/auth/identities');
-    identities.value = { ...current, hasPassword: current.hasPassword !== false };
+    const current = await api<{ email: string | null; google: boolean; googleEmail?: string | null; hasPassword?: boolean }>('/api/auth/identities');
+    identities.value = { ...current, googleEmail: current.googleEmail ?? null, hasPassword: current.hasPassword !== false };
     identityReady.value = true;
     sessions.value = (await api<{ sessions: SessionItem[] }>('/api/auth/sessions')).sessions;
     const config = await api<{ googleEnabled?: boolean; emailEnabled?: boolean }>('/config');

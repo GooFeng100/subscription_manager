@@ -30,9 +30,36 @@ function cookieValue(header: string | undefined, name: string) {
   return match?.slice(name.length + 1);
 }
 function stateKey(value: string) { return `sm:google:state:${value}`; }
-function generatedUsername(email: string) {
+function googleUsernameBase(email: string) {
+  const local = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
+  const withLetter = /^[a-z]/.test(local) ? local : `user${local}`;
+  return (withLetter.length >= 8 ? withLetter : `user${withLetter}`).slice(0, 64);
+}
+function usernameCandidate(base: string, attempt: number) {
+  return attempt === 0 && base.length >= 8 ? base : `${base.slice(0, 58)}${crypto.randomBytes(3).toString("hex")}`;
+}
+function isLegacyGoogleUsername(username: string, email: string) {
   const prefix = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "").slice(0, 18).toLowerCase();
-  return `google${prefix}${crypto.randomBytes(5).toString("hex")}`;
+  const oldBase = `google${prefix}`;
+  return username.startsWith(oldBase) && /^[a-f0-9]{10}$/.test(username.slice(oldBase.length));
+}
+async function shortenLegacyGoogleUsername(user: { _id: ObjectId; username: string }, email: string) {
+  if (!isLegacyGoogleUsername(user.username, email)) return;
+  const base = googleUsernameBase(email);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const username = usernameCandidate(base, attempt);
+    if (username === env.ADMIN_USERNAME || await adminsCol().findOne({ username })) continue;
+    try {
+      const result = await usersCol().updateOne({ _id: user._id, username: user.username }, { $set: { username, updated_at: new Date() } });
+      if (result.matchedCount === 1) user.username = username;
+      return;
+    } catch (error) {
+      if (!(error instanceof Error && error.message.includes("E11000"))) {
+        console.error("Google username update failed:", error);
+        return;
+      }
+    }
+  }
 }
 
 async function begin(req: import("express").Request, res: import("express").Response, mode: "login" | "bind") {
@@ -75,12 +102,14 @@ get("/google/callback", async (req, res) => {
       const user = await usersCol().findOne({ _id: new ObjectId(flow.userId) });
       if (!user || user.status === "disabled" || existing) return res.redirect("/account/security?error=google_in_use");
       const now = new Date();
-      await userIdentitiesCol().insertOne({ user_id: user._id, provider: "google", provider_subject: claims.sub, status: "active", verified_at: now, created_at: now, updated_at: now });
+      await userIdentitiesCol().insertOne({ user_id: user._id, provider: "google", provider_subject: claims.sub, provider_email: email, status: "active", verified_at: now, created_at: now, updated_at: now });
       return res.redirect("/account/security?google=bound");
     }
     if (existing?.status === "active" && existing.user_id) {
       const user = await usersCol().findOne({ _id: existing.user_id });
       if (!user || user.status === "disabled") return res.redirect("/login?error=account_unavailable");
+      await userIdentitiesCol().updateOne({ _id: existing._id }, { $set: { provider_email: email, updated_at: new Date() } });
+      await shortenLegacyGoogleUsername(user, email);
       await usersCol().updateOne({ _id: user._id }, { $set: { last_login_at: new Date(), updated_at: new Date() } });
       await startAuthSession(req, "user", user as typeof user & { _id: ObjectId });
       return res.redirect("/dashboard");
@@ -96,12 +125,13 @@ get("/google/callback", async (req, res) => {
     let insertedUserId: ObjectId | null = null;
     let linked = false;
     try {
-      const pending = await userIdentitiesCol().insertOne({ provider: "google", provider_subject: claims.sub, status: "pending", verified_at: now, created_at: now, updated_at: now });
+      const pending = await userIdentitiesCol().insertOne({ provider: "google", provider_subject: claims.sub, provider_email: email, status: "pending", verified_at: now, created_at: now, updated_at: now });
       pendingId = pending.insertedId;
       const group = await getDefaultNodeGroup();
       let created: { insertedId: ObjectId } | null = null;
-      for (let attempt = 0; attempt < 3 && !created; attempt += 1) {
-        const username = generatedUsername(email);
+      const usernameBase = googleUsernameBase(email);
+      for (let attempt = 0; attempt < 8 && !created; attempt += 1) {
+        const username = usernameCandidate(usernameBase, attempt);
         if (username === env.ADMIN_USERNAME || await adminsCol().findOne({ username })) continue;
         try {
           created = await usersCol().insertOne({ username, password_hash: null, sub_token: null, node_group_id: group._id, status: "inactive", expire_at: null, disable_after: null, created_at: now, updated_at: now, last_login_at: null });

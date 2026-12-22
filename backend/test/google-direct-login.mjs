@@ -48,14 +48,15 @@ try {
   assert.equal(first.response.status, 302);
   assert.equal(first.response.headers.get("location"), "/dashboard");
   const userSession = cookie(first.response, "sm_session");
-  const user = await db.collection("users").findOne({ username: /^googlegooglefirst[a-f0-9]{10}$/ });
+  const user = await db.collection("users").findOne({ username: "googlefirst" });
   assert.ok(user);
   assert.equal(user.password_hash, null);
   const googleIdentity = await db.collection("user_identities").findOne({ user_id: user._id, provider: "google", status: "active" });
   assert.equal(googleIdentity?.provider_subject, "google-test-sub-1");
+  assert.equal(googleIdentity?.provider_email, "googlefirst@example.test");
   assert.equal(await db.collection("user_identities").countDocuments({ user_id: user._id, provider: "email" }), 0);
   const identities = await request("/api/auth/identities", { cookies: userSession });
-  assert.deepEqual(identities.data, { email: null, google: true, hasPassword: false });
+  assert.deepEqual(identities.data, { email: null, google: true, googleEmail: "googlefirst@example.test", hasPassword: false });
   const passwordLogin = await request("/api/auth/login", { method: "POST", body: { username: user.username, password: "AnyPassword123" } });
   assert.equal(passwordLogin.data.ok, false);
   const cannotUnbind = await request("/api/auth/google/unbind", { method: "POST", body: { password: "AnyPassword123" }, cookies: userSession });
@@ -86,26 +87,37 @@ try {
   const bindCode = Buffer.from(JSON.stringify({ sub: "google-test-sub-existing", email: "existing-google@example.test", nonce: bindNonce })).toString("base64url");
   const linked = await request(`/api/auth/google/callback?state=${encodeURIComponent(bindState)}&code=${encodeURIComponent(bindCode)}`, { cookies: `${existingSession}; ${cookie(bindStarted.response, "sm_google_state")}` });
   assert.equal(linked.response.headers.get("location"), "/account/security?google=bound");
+  const linkedIdentities = await request("/api/auth/identities", { cookies: existingSession });
+  assert.equal(linkedIdentities.data.googleEmail, "existing-google@example.test");
   const linkedLogin = await authorize("google-test-sub-existing", "existing-google@example.test");
   assert.equal(linkedLogin.response.headers.get("location"), "/dashboard");
   assert.equal(await db.collection("users").countDocuments({ username: "existinguser01" }), 1);
   const existingPasswordLogin = await request("/api/auth/login", { method: "POST", body: { username: "existinguser01", password: "ExistingPass123" } });
   assert.equal(existingPasswordLogin.data.userType, "user");
 
+  await db.collection("users").updateOne({ _id: user._id }, { $set: { username: "googlegooglefirst0123456789" } });
+  await db.collection("user_identities").updateOne({ _id: googleIdentity._id }, { $unset: { provider_email: "" } });
   const repeat = await authorize("google-test-sub-1", "googlefirst@example.test");
   assert.equal(repeat.response.headers.get("location"), "/dashboard");
   assert.equal(await db.collection("users").countDocuments({ username: user.username }), 1);
+  assert.equal((await db.collection("user_identities").findOne({ _id: googleIdentity._id }))?.provider_email, "googlefirst@example.test");
+
+  const usernameCollision = await authorize("google-test-sub-username-collision", "existinguser01@different.test");
+  assert.equal(usernameCollision.response.headers.get("location"), "/dashboard");
+  const collisionUser = await db.collection("users").findOne({ username: /^existinguser01[a-f0-9]{6}$/ });
+  assert.ok(collisionUser);
+  assert.notEqual(String(collisionUser._id), String((await db.collection("users").findOne({ username: "existinguser01" }))._id));
 
   const collision = await authorize("google-test-sub-2", "googlebound@example.test");
   assert.equal(collision.response.headers.get("location"), "/login?error=link_existing_account");
-  assert.equal(await db.collection("user_identities").countDocuments({ provider: "google" }), 2);
+  assert.equal(await db.collection("user_identities").countDocuments({ provider: "google" }), 3);
 
   await seedCode("reset", "googlebound@example.test", "654321");
   const setPassword = await request("/api/auth/email/reset-password", { method: "POST", body: { email: "googlebound@example.test", code: "654321", password: "FreshPassword123" } });
   assert.equal(setPassword.response.status, 200);
   const withPassword = await request("/api/auth/login", { method: "POST", body: { username: user.username, password: "FreshPassword123" } });
   assert.equal(withPassword.data.userType, "user");
-  console.log("Isolated Google flow passed: direct registration/login, generated username, passwordless email binding, existing-account Google link, admin email view, collision guard, and password setup.");
+  console.log("Isolated Google flow passed: email-local username, legacy shortening, username collision fallback, Google email display, passwordless email binding, existing-account Google link, admin email view, identity collision guard, and password setup.");
 } finally {
   await Promise.all([mongo.close(), redis.quit()]);
 }
