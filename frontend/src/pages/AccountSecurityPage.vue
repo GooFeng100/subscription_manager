@@ -9,14 +9,17 @@
       <p v-if="!emailEnabled" class="hint-box">邮件服务尚未配置，绑定或更换邮箱暂不可用。</p>
       <div v-else class="panel-fields">
         <label for="security-email">{{ identities.email ? '新邮箱' : '邮箱' }}</label>
-        <input id="security-email" v-model="email" type="email" autocomplete="email" placeholder="请输入邮箱" />
+        <input id="security-email" v-model="email" type="email" autocomplete="email" placeholder="请输入邮箱" :disabled="sendingBindCode" />
         <label for="security-password">当前密码</label>
-        <input id="security-password" v-model="password" type="password" autocomplete="current-password" placeholder="用于确认本人操作" />
+        <input id="security-password" v-model="password" type="password" autocomplete="current-password" placeholder="用于确认本人操作" :disabled="sendingBindCode" />
+        <p v-if="sameEmailBound" class="summary">该邮箱已绑定当前账号，无需重复绑定。</p>
         <TurnstileChallenge ref="turnstile" v-model="turnstileToken" action="email_bind" />
-        <button class="btn secondary" type="button" :disabled="busy || !email || !password" @click="sendBindCode">{{ busy ? '请稍候...' : '发送邮箱验证码' }}</button>
+        <button class="btn secondary" type="button" :disabled="busy || sendingBindCode || resendSeconds > 0 || !validEmail || !password || sameEmailBound" @click="sendBindCode">{{ sendingBindCode ? '发送中...' : resendSeconds > 0 ? `请 ${resendCountdown} 后重发` : '发送邮箱验证码' }}</button>
+        <p v-if="sendMessage" :role="sendError ? 'alert' : 'status'" class="feedback" :class="{ error: sendError }">{{ sendMessage }}</p>
         <label for="security-code">邮箱验证码</label>
-        <input id="security-code" v-model="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 位验证码" />
-        <button class="btn primary" type="button" :disabled="busy || !code || !password" @click="bindEmail">{{ identities.email ? '更换邮箱' : '绑定邮箱' }}</button>
+        <input id="security-code" v-model="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" />
+        <button class="btn primary" type="button" :disabled="busy || sendingBindCode || !/^\d{6}$/.test(code.trim()) || !validEmail || !password || sameEmailBound" @click="bindEmail">{{ busy ? '处理中...' : identities.email ? '更换邮箱' : '绑定邮箱' }}</button>
+        <p v-if="bindMessage" :role="bindError ? 'alert' : 'status'" class="feedback" :class="{ error: bindError }">{{ bindMessage }}</p>
       </div>
     </section>
 
@@ -73,7 +76,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import UserMobileLayout from '../components/user/UserMobileLayout.vue';
 import TurnstileChallenge from '../components/auth/TurnstileChallenge.vue';
 import { api } from '../lib/api';
@@ -86,6 +89,20 @@ const googleEnabled = ref(false);
 const emailEnabled = ref(false);
 const email = ref('');
 const password = ref('');
+const sendingBindCode = ref(false);
+const sendMessage = ref('');
+const sendError = ref(false);
+const bindMessage = ref('');
+const bindError = ref(false);
+const cooldownEmail = ref('');
+const cooldownUntil = ref(0);
+const cooldownNow = ref(Date.now());
+const normalizedEmail = computed(() => email.value.trim().toLowerCase());
+const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail.value));
+const sameEmailBound = computed(() => Boolean(identities.value.email && identities.value.email.toLowerCase() === normalizedEmail.value));
+const resendSeconds = computed(() => cooldownEmail.value === normalizedEmail.value ? Math.max(0, Math.ceil((cooldownUntil.value - cooldownNow.value) / 1000)) : 0);
+const resendCountdown = computed(() => `${Math.floor(resendSeconds.value / 60)}:${String(resendSeconds.value % 60).padStart(2, '0')}`);
+let cooldownTimer: number | undefined;
 const googlePassword = ref('');
 const oldPassword = ref('');
 const newPassword = ref('');
@@ -117,19 +134,58 @@ async function action(task: () => Promise<void>) {
   finally { busy.value = false; }
 }
 
-function sendBindCode() {
-  void action(async () => {
-    try { await api('/api/auth/email/bind-code', { method: 'POST', body: JSON.stringify({ email: email.value.trim(), password: password.value, turnstileToken: turnstileToken.value }) }); }
-    finally { turnstile.value?.reset(); }
-    message.value = '验证码已发送';
-  });
+function startBindCooldown(address: string) {
+  cooldownEmail.value = address;
+  cooldownUntil.value = Date.now() + 300_000;
+  cooldownNow.value = Date.now();
+  if (cooldownTimer !== undefined) window.clearInterval(cooldownTimer);
+  cooldownTimer = window.setInterval(() => {
+    cooldownNow.value = Date.now();
+    if (cooldownNow.value >= cooldownUntil.value && cooldownTimer !== undefined) {
+      window.clearInterval(cooldownTimer);
+      cooldownTimer = undefined;
+    }
+  }, 1000);
 }
-function bindEmail() {
-  void action(async () => {
-    await api('/api/auth/email/bind', { method: 'POST', body: JSON.stringify({ email: email.value.trim(), code: code.value.trim(), password: password.value }) });
-    message.value = '邮箱已验证并绑定';
+async function sendBindCode() {
+  if (busy.value || sendingBindCode.value || resendSeconds.value > 0 || !validEmail.value || !password.value || sameEmailBound.value) return;
+  const address = normalizedEmail.value;
+  sendingBindCode.value = true;
+  sendMessage.value = '正在发送验证码...';
+  sendError.value = false;
+  try {
+    const result = await api<{ ok?: boolean; message?: string }>('/api/auth/email/bind-code', {
+      method: 'POST',
+      body: JSON.stringify({ email: address, password: password.value, turnstileToken: turnstileToken.value })
+    });
+    if (result.ok === false) throw new Error(result.message || '发送失败，请稍后再试');
+    startBindCooldown(address);
+    sendMessage.value = `验证码已发送至 ${address}，5 分钟内有效；请检查收件箱和垃圾邮件。`;
+  } catch (e) {
+    sendMessage.value = (e as Error).message;
+    sendError.value = true;
+  } finally {
+    turnstile.value?.reset();
+    sendingBindCode.value = false;
+  }
+}
+async function bindEmail() {
+  if (busy.value || sendingBindCode.value || !validEmail.value || !/^\d{6}$/.test(code.value.trim()) || !password.value || sameEmailBound.value) return;
+  busy.value = true;
+  bindMessage.value = '正在验证邮箱...';
+  bindError.value = false;
+  try {
+    await api('/api/auth/email/bind', { method: 'POST', body: JSON.stringify({ email: normalizedEmail.value, code: code.value.trim(), password: password.value }) });
+    await load();
+    bindMessage.value = '邮箱已验证并绑定';
     code.value = '';
-  });
+    password.value = '';
+  } catch (e) {
+    bindMessage.value = (e as Error).message;
+    bindError.value = true;
+  } finally {
+    busy.value = false;
+  }
 }
 function bindGoogle() {
   void action(async () => {
@@ -195,6 +251,14 @@ onMounted(() => {
   if (query.has('error')) { message.value = 'Google 账号绑定失败或已被使用'; error.value = true; }
   else if (query.has('google')) message.value = 'Google 账号已绑定';
 });
+watch(email, () => {
+  code.value = '';
+  sendMessage.value = '';
+  sendError.value = false;
+  bindMessage.value = '';
+  bindError.value = false;
+});
+onBeforeUnmount(() => { if (cooldownTimer !== undefined) window.clearInterval(cooldownTimer); });
 </script>
 
 <style scoped>
