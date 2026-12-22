@@ -1,5 +1,5 @@
 <template>
-  <UserMobileLayout title="账号安全" subtitle="管理登录方式与登录设备">
+  <UserMobileLayout title="账号安全" subtitle="管理登录方式、密码与登录设备">
     <section class="panel" aria-labelledby="security-email-title">
       <div class="panel-heading">
         <h2 id="security-email-title">邮箱验证</h2>
@@ -38,7 +38,15 @@
     <section class="panel" aria-labelledby="security-password-title">
       <h2 id="security-password-title">账号密码</h2>
       <p class="summary">定期更新密码，修改后需要重新登录。</p>
-      <RouterLink class="text-link" to="/password">修改密码</RouterLink>
+      <form class="panel-fields" @submit.prevent="changePassword">
+        <label for="security-old-password">当前密码</label>
+        <input id="security-old-password" v-model="oldPassword" name="oldPassword" type="password" autocomplete="current-password" placeholder="请输入当前密码" />
+        <label for="security-new-password">新密码</label>
+        <input id="security-new-password" v-model="newPassword" name="newPassword" type="password" autocomplete="new-password" placeholder="至少 8 位" />
+        <p class="summary">密码至少 8 位。</p>
+        <button class="btn primary" type="submit" :disabled="busy || changingPassword">{{ changingPassword ? '提交中...' : '确认修改' }}</button>
+        <p v-if="passwordMessage" role="status" class="feedback" :class="{ error: passwordError }">{{ passwordMessage }}</p>
+      </form>
     </section>
 
     <section class="panel" aria-labelledby="security-sessions-title">
@@ -66,10 +74,10 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { RouterLink } from 'vue-router';
 import UserMobileLayout from '../components/user/UserMobileLayout.vue';
 import TurnstileChallenge from '../components/auth/TurnstileChallenge.vue';
 import { api } from '../lib/api';
+import { redirectToLogin } from '../lib/auth-navigation';
 
 type SessionItem = { id: string; current: boolean; ip: string | null; userAgent: string | null; loginAt: number | null };
 const identities = ref<{ email: string | null; google: boolean }>({ email: null, google: false });
@@ -79,6 +87,11 @@ const emailEnabled = ref(false);
 const email = ref('');
 const password = ref('');
 const googlePassword = ref('');
+const oldPassword = ref('');
+const newPassword = ref('');
+const changingPassword = ref(false);
+const passwordMessage = ref('');
+const passwordError = ref(false);
 const code = ref('');
 const busy = ref(false);
 const turnstileToken = ref('');
@@ -131,6 +144,38 @@ function unbindGoogle() {
     googlePassword.value = '';
   });
 }
+async function changePassword() {
+  if (busy.value || changingPassword.value) return;
+  if (oldPassword.value.length < 8 || newPassword.value.length < 8) {
+    passwordMessage.value = '当前密码和新密码都至少需要 8 位';
+    passwordError.value = true;
+    return;
+  }
+  changingPassword.value = true;
+  passwordMessage.value = '';
+  try {
+    const result = await api<{ ok?: boolean; message?: string }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ oldPassword: oldPassword.value, newPassword: newPassword.value })
+    });
+    if (result.ok === false) {
+      passwordMessage.value = result.message || '修改失败，请检查当前密码';
+      passwordError.value = true;
+      return;
+    }
+    oldPassword.value = '';
+    newPassword.value = '';
+    passwordMessage.value = result.message || '密码已修改，请重新登录';
+    passwordError.value = false;
+    window.setTimeout(redirectToLogin, 600);
+  } catch (e) {
+    const detail = (e as Error).message;
+    passwordMessage.value = detail === 'Invalid request payload' ? '请输入 8–128 位的新旧密码' : detail;
+    passwordError.value = true;
+  } finally {
+    changingPassword.value = false;
+  }
+}
 function revokeOthers() {
   void action(async () => {
     await api('/api/auth/sessions/revoke-others', { method: 'POST', body: '{}' });
@@ -169,7 +214,6 @@ onMounted(() => {
 .btn.primary { color: #fff; background: #2c63de; }
 .btn.secondary { color: #1d4ed8; background: #eff6ff; }
 .btn:disabled { opacity: .55; cursor: not-allowed; }
-.text-link { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 9px 12px; border: 1px solid #2c63de; border-radius: 10px; box-sizing: border-box; color: #1d4ed8; background: #eff6ff; font-size: 14px; font-weight: 700; text-decoration: none; }
 .session-list { list-style: none; padding: 0; margin: 0; }
 .session-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #e6ebf5; }
 .session-detail { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
@@ -179,5 +223,5 @@ onMounted(() => {
 .session-action { flex: 0 0 auto; }
 .feedback { margin: 0; min-height: 20px; color: #3760af; font-size: 13px; }
 .feedback.error { color: #b91c1c; }
-@media (max-width: 640px) { .panel { padding: 14px; border-radius: 14px; } .panel h2 { font-size: 19px; } .panel-fields input, .btn, .text-link { font-size: 16px; } }
+@media (max-width: 640px) { .panel { padding: 14px; border-radius: 14px; } .panel h2 { font-size: 19px; } .panel-fields input, .btn { font-size: 16px; } }
 </style>

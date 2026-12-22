@@ -6,7 +6,6 @@ import GoogleSetupPage from "../pages/GoogleSetupPage.vue";
 import AccountSecurityPage from "../pages/AccountSecurityPage.vue";
 import DashboardPage from "../pages/DashboardPage.vue";
 import RedeemPage from "../pages/RedeemPage.vue";
-import PasswordPage from "../pages/PasswordPage.vue";
 import HelpPage from "../pages/HelpPage.vue";
 import RotationPage from "../pages/RotationPage.vue";
 import AdminUsersPage from "../pages/AdminUsersPage.vue";
@@ -31,7 +30,7 @@ export const router = createRouter({
     { path: "/dashboard", component: DashboardPage },
     { path: "/account/security", component: AccountSecurityPage },
     { path: "/redeem", component: RedeemPage },
-    { path: "/password", component: PasswordPage },
+    { path: "/password", redirect: "/account/security" },
     { path: "/help", component: HelpPage },
     { path: "/rotation", component: RotationPage },
     { path: "/admin/users", component: AdminUsersPage },

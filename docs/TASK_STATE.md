@@ -1,5 +1,14 @@
 # TASK_STATE
 
+## 2026-12-23 改密模块并入账户安全
+
+- 当前目标与完成状态：按用户要求，将独立“改密”页面的表单直接整合进账户安全页“账号密码”卡片，移除用户端底部导航的“改密”项。旧 `/password` 地址跳转到账户安全页。代码、本地构建和浏览器交互验证完成；公网未推送。
+- 文件变更：`frontend/src/pages/AccountSecurityPage.vue` 增加当前密码、新密码、校验、提交及反馈；成功后沿用重新登录要求并清除旧登录页缓存。`frontend/src/components/user/UserMobileLayout.vue` 移除单独导航项，导航改为四列；`frontend/src/router/index.ts` 保留旧路径重定向；删除不再使用的 `PasswordPage.vue`；更新 `docs/auth-module/README.md` 和本文件。后端、管理员页面和数据库未改。
+- 关键命令：在 `/srv/projects/subscription-manager` 执行 `docker compose -f compose.yaml build web`、`docker compose -f compose.yaml up -d --no-deps web`、Playwright 浏览器模拟验证、`docker compose ps --status running --services`、`curl /health`、`git diff --check`。宿主机没有 `npm` 命令，前端类型检查及 Vite 构建由 Web 的 Node 20 Docker 构建完成。浏览器测试脚本与截图位于忽略目录 `backups/auth-ui-20261223/`。
+- Docker/容器状态：仅本地 web 重建并运行；app 和 subconverter 正在运行，未重建；`/health` HTTP 200。公网服务器未触碰。
+- API/界面状态：浏览器模拟检查空密码不会发请求、旧密码错误会显示反馈、成功提交向 `/api/auth/change-password` 发送 `oldPassword`/`newPassword` 并跳转登录；旧地址重定向、底部四项导航及 390px 无横向溢出均通过。测试拦截了改密接口，未修改真实用户密码或会话。
+- 下一步与阻点：继续在本地完成其他模块后再推送公网；本轮 UI 整合无阻点。真实邮件和 Google 验收仍等待外部凭据。
+
 ## 2026-12-23 登录方式与 Google 图标调整
 
 - 当前目标与完成状态：按用户明确要求，现有登录页只保留 Google 作为额外登录选项并显示官方彩色 G 图标；共用“用户名或邮箱”输入框，输入邮箱时在同一表单内选择密码或验证码，用户名保持密码登录。移除注册页的额外 Google 注册按钮。前端代码及本地浏览器交互验证完成，公网未推送。

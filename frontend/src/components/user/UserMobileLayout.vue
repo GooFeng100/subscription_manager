@@ -10,7 +10,6 @@
     <nav class="user-nav">
       <RouterLink to="/dashboard">订阅</RouterLink>
       <RouterLink to="/redeem">兑换</RouterLink>
-      <RouterLink to="/password">改密</RouterLink>
       <RouterLink to="/account/security">安全</RouterLink>
       <RouterLink to="/help">帮助</RouterLink>
     </nav>
@@ -61,7 +60,7 @@ defineProps<{
 
 .user-nav {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border-top: 1px solid #e6ebf5;
   background: #fbfcff;
 }
