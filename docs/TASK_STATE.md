@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 邮箱验证码一分钟重发与登录提示位置
+
+- 当前目标与完成状态：按用户反馈，登录页验证码发送结果移至验证码输入区，发送中防重复点击；按后续要求，登录、邮箱绑定、注册页面改为 1 分钟后可重发。共享同一发信服务的找回密码页同步调整。验证码仍为 5 分钟有效；重发成功后旧码失效。代码已完成并更新本地 app/web，未推送公网。
+- 文件变更与关键命令：`frontend/src/pages/LoginPage.vue` 将发信提示放在验证码区、登录提示放在登录按钮下，并增加发送中锁定和按邮箱计算的 1 分钟倒计时；`AccountSecurityPage.vue` 将绑定倒计时改为 1 分钟；`RegisterPage.vue` 和 `ForgotPasswordPage.vue` 增加同样的倒计时及控件旁反馈。`backend/src/services/email-code.ts` 用独立的 Redis 一分钟重发键限制频率，发信成功后更新五分钟有效的验证码，失败时保留旧码并释放重发键。新增 `backend/test/email-resend.mjs`，更新 `docs/auth-module/README.md` 与本文件。在 `/srv/projects/subscription-manager` 执行 `docker compose -f compose.yaml build app web`、`docker compose -f compose.yaml up -d --no-deps app web`、隔离 Redis 发信服务测试、Playwright 登录及注册/绑定/找回密码页面模拟测试、`curl` 页面和健康检查、`git diff --check`。
+- Docker/容器状态：本地 app、web、subconverter 运行，`/health` HTTP 200；隔离 Redis 已停止，公网服务器和真实用户数据库未改。
+- API/界面状态：隔离服务测试使用假 Resend 响应，验证 1 分钟内第二次请求被拒、到期可重发、旧码失效、新码约 5 分钟有效、发信失败时旧码仍可使用；没有发送真实邮件。Playwright 验证登录页发送中禁用、成功和 429 错误反馈位于验证码区、登录错误位于登录按钮下，以及四个页面的 1 分钟倒计时、同邮箱防重复和 390px 无横向溢出；写入接口均被拦截。`/login`、`/register`、`/account/security` 均 HTTP 200。
+- 下一步与阻点：用户刷新本地页面即可查看新提示和倒计时；真实邮箱的再次送达仍需用户在自己的账号会话中操作。本轮代码、构建和隔离验证无阻点；继续本地开发，完成后再推送公网。
+
 ## 2026-12-23 邮箱解绑改为二次确认
 
 - 当前目标与完成状态：按用户最新要求，解除邮箱绑定不再输入密码。已绑定时点击“解除绑定”只展开风险提示与“确认解除绑定 / 取消”；确认后执行解绑，取消不调用接口。代码已完成并更新本地 app/web，未推送公网。

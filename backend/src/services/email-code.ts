@@ -20,6 +20,10 @@ function codeKey(purpose: EmailCodePurpose, email: string) {
   return `sm:email-code:${purpose}:${digest(email)}`;
 }
 
+function resendKey(purpose: EmailCodePurpose, email: string) {
+  return `sm:email-resend:${purpose}:${digest(email)}`;
+}
+
 export async function sendEmailCode(purpose: EmailCodePurpose, email: string, ip: string) {
   if (!emailAuthConfigured()) {
     throw new Error("Email delivery is not configured");
@@ -32,9 +36,9 @@ export async function sendEmailCode(purpose: EmailCodePurpose, email: string, ip
   if (ipCount > 20 || emailCount > 5) return false;
 
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
-  const key = codeKey(purpose, email);
-  const value = digest(`${purpose}:${email}:${code}`);
-  const reserved = await redis.set(key, `${value}:3`, "EX", 300, "NX");
+  const key = resendKey(purpose, email);
+  const reservation = crypto.randomUUID();
+  const reserved = await redis.set(key, reservation, "EX", 60, "NX");
   if (reserved !== "OK") return false;
   const labels: Record<EmailCodePurpose, string> = {
     register: "注册", bind: "绑定邮箱", login: "登录", reset: "重置密码"
@@ -55,9 +59,11 @@ export async function sendEmailCode(purpose: EmailCodePurpose, email: string, ip
       signal: AbortSignal.timeout(10000)
     });
     if (!response.ok) throw new Error(`Email provider returned ${response.status}`);
+    // A new delivery replaces the previous code; the previous code remains valid if delivery fails.
+    await redis.set(codeKey(purpose, email), `${digest(`${purpose}:${email}:${code}`)}:3`, "EX", 300);
   } catch (error) {
-    // Only remove the value created by this request.
-    await redis.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0", 1, key, `${value}:3`);
+    // Only remove this request's resend reservation.
+    await redis.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0", 1, key, reservation);
     throw error;
   }
   return true;

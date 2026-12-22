@@ -179,7 +179,7 @@ async function action(task: () => Promise<void>) {
 
 function startBindCooldown(address: string) {
   cooldownEmail.value = address;
-  cooldownUntil.value = Date.now() + 300_000;
+  cooldownUntil.value = Date.now() + 60_000;
   cooldownNow.value = Date.now();
   if (cooldownTimer !== undefined) window.clearInterval(cooldownTimer);
   cooldownTimer = window.setInterval(() => {
@@ -203,7 +203,7 @@ async function sendBindCode() {
     });
     if (result.ok === false) throw new Error(result.message || '发送失败，请稍后再试');
     startBindCooldown(address);
-    sendMessage.value = `验证码已发送至 ${address}，5 分钟内有效；请检查收件箱和垃圾邮件。`;
+    sendMessage.value = `验证码已发送至 ${address}，5 分钟内有效，1 分钟后可重发；请检查收件箱和垃圾邮件。`;
   } catch (e) {
     sendMessage.value = (e as Error).message;
     sendError.value = true;

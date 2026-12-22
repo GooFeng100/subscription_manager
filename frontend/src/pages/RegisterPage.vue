@@ -19,8 +19,9 @@
         <FormField v-model="email" label="邮箱" id="register-email" name="email" type="email" placeholder="用于验证和找回密码" autocomplete="email" :disabled="!emailEnabled" />
         <div class="code-row">
           <FormField v-model="code" label="邮箱验证码" id="register-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" inputmode="numeric" :disabled="!emailEnabled" />
-          <button class="code-button" type="button" :disabled="!emailEnabled || sending || !email" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
+          <button class="code-button" type="button" :disabled="!emailEnabled || sending || loading || resendSeconds > 0 || !validEmail" @click="sendCode">{{ sending ? '发送中...' : resendSeconds > 0 ? `请 ${resendCountdown} 后重发` : '发送验证码' }}</button>
         </div>
+        <p v-if="codeMessage" :role="codeMessageType === 'err' ? 'alert' : 'status'" class="code-message" :class="{ ok: codeMessageType === 'ok', err: codeMessageType === 'err' }">{{ codeMessage }}</p>
         <TurnstileChallenge v-if="emailEnabled" ref="turnstile" v-model="turnstileToken" action="email_register" />
       </section>
       <FormField
@@ -59,7 +60,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import AuthLayout from '../components/auth/AuthLayout.vue';
 import FormField from '../components/ui/FormField.vue';
@@ -92,6 +93,16 @@ const emailEnabled = ref(false);
 const configLoaded = ref(false);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
+const codeMessage = ref('');
+const codeMessageType = ref<'ok' | 'err' | ''>('');
+const cooldownEmail = ref('');
+const cooldownUntil = ref(0);
+const cooldownNow = ref(Date.now());
+const normalizedEmail = computed(() => email.value.trim().toLowerCase());
+const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail.value));
+const resendSeconds = computed(() => cooldownEmail.value === normalizedEmail.value ? Math.max(0, Math.ceil((cooldownUntil.value - cooldownNow.value) / 1000)) : 0);
+const resendCountdown = computed(() => `${Math.floor(resendSeconds.value / 60)}:${String(resendSeconds.value % 60).padStart(2, '0')}`);
+let cooldownTimer: number | undefined;
 
 function clearMessage() {
   if (!msg.value) return;
@@ -103,6 +114,11 @@ watch([username, email, code, password, confirmPassword], () => {
   if (msgType.value === 'err') {
     clearMessage();
   }
+});
+watch(email, () => {
+  code.value = '';
+  codeMessage.value = '';
+  codeMessageType.value = '';
 });
 
 async function redirectIfAuthenticated() {
@@ -117,13 +133,36 @@ async function redirectIfAuthenticated() {
 }
 
 async function sendCode() {
-  if (!emailEnabled.value || sending.value || !email.value) return;
+  if (!emailEnabled.value || sending.value || loading.value || resendSeconds.value > 0 || !validEmail.value) return;
+  const address = normalizedEmail.value;
   sending.value = true;
-  const result = await postAuthJson('register', '/api/auth/email/register-code', { email: email.value.trim(), turnstileToken: turnstileToken.value });
-  turnstile.value?.reset();
-  msg.value = result.ok ? '验证码已发送，请检查邮箱' : result.message;
-  msgType.value = result.ok ? 'ok' : 'err';
-  sending.value = false;
+  codeMessage.value = '正在发送验证码...';
+  codeMessageType.value = '';
+  try {
+    const result = await postAuthJson('register', '/api/auth/email/register-code', { email: address, turnstileToken: turnstileToken.value });
+    if (result.ok || result.status === 429) startCooldown(address);
+    if (normalizedEmail.value === address) {
+      codeMessage.value = result.ok ? '验证码已发送，5 分钟内有效，1 分钟后可重发；请检查收件箱和垃圾邮件。' : result.status === 429 ? '验证码发送过于频繁，请稍后再试' : result.message;
+      codeMessageType.value = result.ok ? 'ok' : 'err';
+    }
+  } finally {
+    turnstile.value?.reset();
+    sending.value = false;
+  }
+}
+
+function startCooldown(address: string) {
+  cooldownEmail.value = address;
+  cooldownUntil.value = Date.now() + 60_000;
+  cooldownNow.value = Date.now();
+  if (cooldownTimer !== undefined) window.clearInterval(cooldownTimer);
+  cooldownTimer = window.setInterval(() => {
+    cooldownNow.value = Date.now();
+    if (cooldownNow.value >= cooldownUntil.value && cooldownTimer !== undefined) {
+      window.clearInterval(cooldownTimer);
+      cooldownTimer = undefined;
+    }
+  }, 1000);
 }
 
 async function submit() {
@@ -174,6 +213,7 @@ onMounted(() => {
     configLoaded.value = true;
   }).catch(() => { msg.value = '暂时无法读取注册配置，请刷新页面'; msgType.value = 'err'; });
 });
+onBeforeUnmount(() => { if (cooldownTimer !== undefined) window.clearInterval(cooldownTimer); });
 </script>
 
 <style scoped>
@@ -190,6 +230,9 @@ onMounted(() => {
 .code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .code-button { min-height: 42px; padding: 8px 12px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; font-size: 13px; font-weight: 600; }
 .code-button:disabled { opacity: .55; cursor: not-allowed; }
+.code-message { margin: 0; color: #5f6f8a; font-size: 12px; line-height: 1.5; }
+.code-message.ok { color: #15803d; }
+.code-message.err { color: #b91c1c; }
 
 .divider {
   border: 0;

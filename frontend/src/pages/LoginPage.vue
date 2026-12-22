@@ -30,18 +30,19 @@
       />
       <div v-else class="code-row">
         <FormField v-model="code" label="邮箱验证码" id="login-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" inputmode="numeric" />
-        <button type="button" :disabled="sending || !validEmail || !emailEnabled" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
+        <button type="button" :disabled="sending || loading || resendSeconds > 0 || !validEmail || !emailEnabled" @click="sendCode">{{ sending ? '发送中...' : resendSeconds > 0 ? `请 ${resendCountdown} 后重发` : '发送验证码' }}</button>
       </div>
+      <p v-if="mode === 'code' && codeMessage" :role="codeMessageType === 'err' ? 'alert' : 'status'" class="msg code-message" :class="{ ok: codeMessageType === 'ok', err: codeMessageType === 'err' }">{{ codeMessage }}</p>
       <TurnstileChallenge v-if="mode === 'code'" ref="turnstile" v-model="turnstileToken" action="email_login" />
       <LoadingButton :loading="loading" :disabled="!username || (mode === 'password' ? !password : !validEmail || !emailEnabled || !code)" loading-text="登录中..." @click="submit">
         登录
       </LoadingButton>
+      <p v-if="msg" :role="msgType === 'err' ? 'alert' : 'status'" class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <div class="google-method">
         <span>其他登录方式</span>
         <a v-if="googleEnabled" class="google-button" href="/api/auth/google/start"><img :src="googleIcon" alt="" aria-hidden="true" />使用 Google 登录</a>
         <button v-else class="google-button" type="button" disabled><img :src="googleIcon" alt="" aria-hidden="true" />Google 登录（待启用）</button>
       </div>
-      <p class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <hr class="divider" />
       <p class="switch">没有账号？<RouterLink to="/register">立即注册</RouterLink></p>
       <p class="switch"><RouterLink to="/forgot-password">忘记密码？</RouterLink></p>
@@ -53,7 +54,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import AuthLayout from '../components/auth/AuthLayout.vue';
 import FormField from '../components/ui/FormField.vue';
@@ -85,8 +86,17 @@ const emailEnabled = ref(false);
 const loading = ref(false);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
+const codeMessage = ref('');
+const codeMessageType = ref<'ok' | 'err' | ''>('');
+const cooldownEmail = ref('');
+const cooldownUntil = ref(0);
+const cooldownNow = ref(Date.now());
 const isEmail = computed(() => username.value.trim().includes('@'));
 const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(username.value.trim()));
+const normalizedEmail = computed(() => username.value.trim().toLowerCase());
+const resendSeconds = computed(() => cooldownEmail.value === normalizedEmail.value ? Math.max(0, Math.ceil((cooldownUntil.value - cooldownNow.value) / 1000)) : 0);
+const resendCountdown = computed(() => `${Math.floor(resendSeconds.value / 60)}:${String(resendSeconds.value % 60).padStart(2, '0')}`);
+let cooldownTimer: number | undefined;
 
 function clearMessage() {
   if (!msg.value) return;
@@ -96,6 +106,8 @@ function clearMessage() {
 
 watch(username, () => {
   code.value = '';
+  codeMessage.value = '';
+  codeMessageType.value = '';
   turnstileToken.value = '';
   if (!isEmail.value) mode.value = 'password';
 });
@@ -144,13 +156,37 @@ async function submit() {
 }
 
 async function sendCode() {
-  if (sending.value || !emailEnabled.value || !validEmail.value) return;
+  if (sending.value || loading.value || resendSeconds.value > 0 || !emailEnabled.value || !validEmail.value) return;
+  const address = normalizedEmail.value;
   sending.value = true;
-  const result = await postAuthJson('login', '/api/auth/email/login-code', { email: username.value.trim(), turnstileToken: turnstileToken.value });
-  turnstile.value?.reset();
-  msg.value = result.ok ? String(result.data.message || '验证码请求已提交') : result.message;
-  msgType.value = result.ok ? 'ok' : 'err';
-  sending.value = false;
+  codeMessage.value = '正在发送验证码...';
+  codeMessageType.value = '';
+  try {
+    const result = await postAuthJson<{ message?: string }>('login', '/api/auth/email/login-code', { email: address, turnstileToken: turnstileToken.value });
+    if (result.ok) startCooldown(address, 60);
+    else if (result.status === 429) startCooldown(address, 60);
+    if (normalizedEmail.value === address) {
+      codeMessage.value = result.ok ? `${result.data.message || '验证码请求已提交'}。验证码 5 分钟内有效，1 分钟后可重发；请检查收件箱和垃圾邮件。` : result.status === 429 ? '验证码发送过于频繁，请稍后再试' : result.message;
+      codeMessageType.value = result.ok ? 'ok' : 'err';
+    }
+  } finally {
+    turnstile.value?.reset();
+    sending.value = false;
+  }
+}
+
+function startCooldown(address: string, seconds: number) {
+  cooldownEmail.value = address;
+  cooldownUntil.value = Date.now() + seconds * 1000;
+  cooldownNow.value = Date.now();
+  if (cooldownTimer !== undefined) window.clearInterval(cooldownTimer);
+  cooldownTimer = window.setInterval(() => {
+    cooldownNow.value = Date.now();
+    if (cooldownNow.value >= cooldownUntil.value && cooldownTimer !== undefined) {
+      window.clearInterval(cooldownTimer);
+      cooldownTimer = undefined;
+    }
+  }, 1000);
 }
 
 onMounted(() => {
@@ -165,6 +201,7 @@ onMounted(() => {
     msgType.value = 'err';
   }
 });
+onBeforeUnmount(() => { if (cooldownTimer !== undefined) window.clearInterval(cooldownTimer); });
 </script>
 
 <style scoped>
@@ -243,6 +280,7 @@ onMounted(() => {
 .msg.err {
   color: #b91c1c;
 }
+.code-message { text-align: left; }
 
 @media (max-width: 640px) {
   .code-row { grid-template-columns: 1fr; }
