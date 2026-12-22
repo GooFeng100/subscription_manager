@@ -21,7 +21,6 @@ import { deriveUserStatus, resolveDisableAfterForWrite, syncUserLifecycle } from
 import { expireFixedActivationCodes } from "../services/activation-code-expiry.js";
 import { getDefaultNodeGroup } from "../services/node-groups.js";
 import { getCurrentSubVersion } from "../services/subscription-version.js";
-import { normalizeEmail } from "../services/email-code.js";
 import {
   addShanghaiDays,
   compareDateStrings,
@@ -44,7 +43,6 @@ const updateUserStatusSchema = z.object({
 const updateUserSchema = z.object({
   nodeGroupId: z.string().regex(/^[a-f\d]{24}$/iu).optional(),
   password: z.string().min(8).max(128).optional(),
-  email: z.string().trim().email().max(254).optional().nullable(),
   contact: z.string().trim().max(120).optional().nullable(),
   expire_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   note: z.string().trim().max(200).optional().nullable()
@@ -54,7 +52,6 @@ const createUserSchema = z.object({
   nodeGroupId: z.string().regex(/^[a-f\d]{24}$/iu).optional(),
   username: z.string().min(8).max(64).regex(/^[A-Za-z][A-Za-z0-9]*$/),
   password: z.string().min(8).max(128),
-  email: z.string().trim().email().max(254).optional().nullable(),
   contact: z.string().trim().max(120).optional().nullable(),
   expire_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   note: z.string().trim().max(200).optional().nullable()
@@ -556,6 +553,9 @@ router.post("/admin/users/:userId/renew", requireAdmin, async (req, res) => {
 });
 
 router.post("/admin/users", requireAdmin, async (req, res) => {
+  if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "email")) {
+    return res.status(403).json({ message: "邮箱只能由用户通过验证码绑定" });
+  }
   const parsed = createUserSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Invalid request payload" });
@@ -577,11 +577,6 @@ router.post("/admin/users", requireAdmin, async (req, res) => {
   if (exists || adminExists) {
     return res.status(409).json({ message: "Username already exists" });
   }
-  const email = parsed.data.email ? normalizeEmail(parsed.data.email) : null;
-  if (email && await userIdentitiesCol().findOne({ provider: "email", provider_subject: email })) {
-    return res.status(409).json({ message: "该邮箱已绑定账号" });
-  }
-
   const now = new Date();
   const expireAt = parsed.data.expire_at ? new Date(`${parsed.data.expire_at}T00:00:00.000Z`) : null;
   const disableAfter = await resolveDisableAfterForWrite(expireAt, 3, now);
@@ -603,27 +598,17 @@ router.post("/admin/users", requireAdmin, async (req, res) => {
     updated_at: now,
     last_login_at: null
   });
-  if (email) {
-    try {
-      await userIdentitiesCol().insertOne({
-        user_id: result.insertedId, provider: "email", provider_subject: email,
-        status: "active", verified_at: now, created_at: now, updated_at: now
-      });
-    } catch (error) {
-      await usersCol().deleteOne({ _id: result.insertedId });
-      if (error instanceof Error && error.message.includes("E11000")) return res.status(409).json({ message: "该邮箱已绑定账号" });
-      throw error;
-    }
-  }
-
   const created = await usersCol().findOne({ _id: result.insertedId });
   if (!created) {
     return res.status(500).json({ message: "User created but reload failed" });
   }
-  return res.status(201).json({ item: userSafeView(created as UserDoc & { _id: ObjectId }, email) });
+  return res.status(201).json({ item: userSafeView(created as UserDoc & { _id: ObjectId }) });
 });
 
 router.patch("/admin/users/:userId", requireAdmin, async (req, res) => {
+  if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "email")) {
+    return res.status(403).json({ message: "邮箱只能由用户通过验证码绑定" });
+  }
   const parsed = updateUserSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Invalid request payload" });
@@ -635,15 +620,6 @@ router.patch("/admin/users/:userId", requireAdmin, async (req, res) => {
   const user = await usersCol().findOne({ _id: userId });
   if (!user) {
     return res.status(404).json({ message: "User not found" });
-  }
-
-  let email: string | null | undefined;
-  if (parsed.data.email !== undefined) {
-    email = parsed.data.email ? normalizeEmail(parsed.data.email) : null;
-    if (email) {
-      const owner = await userIdentitiesCol().findOne({ provider: "email", provider_subject: email });
-      if (owner && !owner.user_id?.equals(userId)) return res.status(409).json({ message: "该邮箱已绑定账号" });
-    }
   }
 
   const now = new Date();
@@ -680,29 +656,6 @@ router.patch("/admin/users/:userId", requireAdmin, async (req, res) => {
   }
   if (parsed.data.password && parsed.data.password.trim()) {
     update.password_hash = await bcrypt.hash(parsed.data.password.trim(), 12);
-  }
-
-  if (email !== undefined) {
-    const existing = await userIdentitiesCol().findOne({ user_id: userId, provider: "email" });
-    try {
-      if (!email) {
-        if (existing) await userIdentitiesCol().deleteOne({ _id: existing._id });
-      } else if (existing) {
-        if (existing.provider_subject !== email || existing.status !== "active") {
-          await userIdentitiesCol().updateOne({ _id: existing._id }, {
-            $set: { provider_subject: email, status: "active", verified_at: now, updated_at: now }
-          });
-        }
-      } else {
-        await userIdentitiesCol().insertOne({
-          user_id: userId, provider: "email", provider_subject: email,
-          status: "active", verified_at: now, created_at: now, updated_at: now
-        });
-      }
-    } catch (error) {
-      if (error instanceof Error && error.message.includes("E11000")) return res.status(409).json({ message: "该邮箱已绑定账号" });
-      throw error;
-    }
   }
 
   const updated = await usersCol().findOneAndUpdate(

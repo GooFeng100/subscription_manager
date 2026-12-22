@@ -141,28 +141,36 @@ try {
   const adminLogin = await request("/api/auth/login", { username: "isolatedadmin", password: "IsolatedAdminPass123" });
   assert.equal(adminLogin.data.userType, "admin");
   const adminCookie = adminLogin.cookie;
-  const adminCreated = await request("/api/admin/users", { username: "adminemail01", password, email: "Admin@Example.test" }, adminCookie);
+  const blockedCreate = await request("/api/admin/users", { username: "adminemail02", password, email: "admin@example.test" }, adminCookie);
+  assert.equal(blockedCreate.response.status, 403);
+  assert.equal(blockedCreate.data.message, "邮箱只能由用户通过验证码绑定");
+  assert.equal(await db.collection("users").countDocuments({ username: "adminemail02" }), 0);
+  const adminCreated = await request("/api/admin/users", { username: "adminemail01", password }, adminCookie);
   assert.equal(adminCreated.response.status, 201);
-  assert.equal(adminCreated.data.item.email, "admin@example.test");
+  assert.equal(adminCreated.data.item.email, null);
   const adminUserId = adminCreated.data.item.id;
-  assert.equal(await db.collection("user_identities").countDocuments({ user_id: new ObjectId(adminUserId), provider: "email", provider_subject: "admin@example.test", status: "active" }), 1);
+  const adminUserLogin = await request("/api/auth/login", { username: "adminemail01", password });
+  assert.equal(adminUserLogin.data.userType, "user");
+  await seedCode("bind", "adminbound@example.test", "654321");
+  const selfBound = await request("/api/auth/email/bind", { email: "adminbound@example.test", code: "654321", password }, adminUserLogin.cookie);
+  assert.equal(selfBound.data.ok, true);
   const adminList = await request("/api/admin/users", undefined, adminCookie, "GET");
-  assert.equal(adminList.data.items.find((item) => item.id === adminUserId)?.email, "admin@example.test");
+  assert.equal(adminList.data.items.find((item) => item.id === adminUserId)?.email, "adminbound@example.test");
   assert.equal(adminList.data.items.find((item) => item.id === String(user._id))?.email, email);
-  const conflict = await request(`/api/admin/users/${adminUserId}`, { email }, adminCookie, "PATCH");
-  assert.equal(conflict.response.status, 409);
-  const adminChanged = await request(`/api/admin/users/${adminUserId}`, { email: "ChangedAdmin@Example.test" }, adminCookie, "PATCH");
-  assert.equal(adminChanged.response.status, 200);
-  assert.equal(adminChanged.data.item.email, "changedadmin@example.test");
-  const adminUnbound = await request(`/api/admin/users/${adminUserId}`, { email: null }, adminCookie, "PATCH");
-  assert.equal(adminUnbound.data.item.email, null);
-  assert.equal(await db.collection("user_identities").countDocuments({ user_id: new ObjectId(adminUserId), provider: "email" }), 0);
-  const adminRebound = await request(`/api/admin/users/${adminUserId}`, { email: "rebound@example.test" }, adminCookie, "PATCH");
-  assert.equal(adminRebound.data.item.email, "rebound@example.test");
+  for (const attemptedEmail of ["changedadmin@example.test", null]) {
+    const blockedEdit = await request(`/api/admin/users/${adminUserId}`, { email: attemptedEmail, note: "should not change" }, adminCookie, "PATCH");
+    assert.equal(blockedEdit.response.status, 403);
+    assert.equal(blockedEdit.data.message, "邮箱只能由用户通过验证码绑定");
+  }
+  assert.equal(await db.collection("user_identities").countDocuments({ user_id: new ObjectId(adminUserId), provider: "email", provider_subject: "adminbound@example.test" }), 1);
+  assert.equal((await db.collection("users").findOne({ _id: new ObjectId(adminUserId) })).note, null);
+  const adminUpdated = await request(`/api/admin/users/${adminUserId}`, { note: "allowed note" }, adminCookie, "PATCH");
+  assert.equal(adminUpdated.response.status, 200);
+  assert.equal(adminUpdated.data.item.email, "adminbound@example.test");
   const adminDeleted = await request(`/api/admin/users/${adminUserId}`, {}, adminCookie, "DELETE");
   assert.equal(adminDeleted.response.status, 200);
   assert.equal(await db.collection("user_identities").countDocuments({ user_id: new ObjectId(adminUserId) }), 0);
-  console.log("Isolated auth smoke test passed: email code rejection, registration/login, binding/reset, session handling, and admin email create/list/change/unbind/delete.");
+  console.log("Isolated auth smoke test passed: email code rejection, registration/login, binding/reset, session handling, admin email read-only enforcement, and identity cleanup on user deletion.");
 } finally {
   await Promise.all([mongo.close(), redis.quit()]);
 }

@@ -132,7 +132,7 @@
             </div>
             <span v-if="editFieldError.password" class="field-error-bubble">{{ editFieldError.password }}</span>
           </label>
-          <label class="field"><span>邮箱</span><input id="admin-user-edit-email" name="adminUserEditEmail" class="edit-input" v-model="editForm.email" type="email" placeholder="未绑定（可选）" /><small class="email-hint">保存后将作为已绑定邮箱，可用于登录及找回密码；留空会解除绑定。</small></label>
+          <label class="field"><span>邮箱</span><input id="admin-user-edit-email" name="adminUserEditEmail" class="edit-input read-only-email" :value="selected?.email || ''" type="email" placeholder="未绑定" readonly aria-readonly="true" /><small class="email-hint">邮箱只能由用户在账户安全页通过验证码绑定。</small></label>
           <label class="field"><span>到期时间</span><input id="admin-user-edit-expire-at" name="adminUserEditExpireAt" class="edit-input" v-model="editForm.expire_at" type="date" /></label>
           <label class="field"><span>节点组</span><select v-model="editForm.nodeGroupId" class="edit-input"><option v-for="group in nodeGroups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
           <div class="field token-field" @click.stop>
@@ -192,7 +192,6 @@
             </div>
             <span v-if="addFieldError.password" class="field-error-bubble">{{ addFieldError.password }}</span>
           </label>
-          <label>邮箱<input id="admin-user-add-email" name="adminUserAddEmail" v-model="addForm.email" type="email" placeholder="选填邮箱" /><small class="email-hint">填写后将作为已绑定邮箱，可用于登录及找回密码。</small></label>
           <label>到期时间<input id="admin-user-add-expire-at" name="adminUserAddExpireAt" v-model="addForm.expire_at" type="date" /></label>
           <label>节点组<select v-model="addForm.nodeGroupId"><option v-for="group in nodeGroups" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
           <label>备注<textarea id="admin-user-add-note" name="adminUserAddNote" v-model="addForm.note" rows="3" placeholder="选填，添加用户相关备注信息"></textarea></label>
@@ -261,8 +260,8 @@ const editError = ref('');
 const addFieldError = ref<{ username?: string; password?: string }>({});
 const editFieldError = ref<{ password?: string }>({});
 
-const editForm = ref({ username: '', password: '', email: '', status: 'inactive', expire_at: '', disable_after: '', sub_token: '', note: '', nodeGroupId: '' });
-const addForm = ref({ username: '', password: '', email: '', expire_at: '', note: '', nodeGroupId: '' });
+const editForm = ref({ username: '', password: '', status: 'inactive', expire_at: '', disable_after: '', sub_token: '', note: '', nodeGroupId: '' });
+const addForm = ref({ username: '', password: '', expire_at: '', note: '', nodeGroupId: '' });
 
 const filteredItems = computed(() => items.value.filter((u) => {
   const okUsername = qUsername.value ? u.username.toLowerCase().includes(qUsername.value.toLowerCase()) : true;
@@ -315,11 +314,6 @@ function statusLabel(status: string) {
   return status;
 }
 
-function validOptionalEmail(value: string) {
-  const email = value.trim();
-  return !email || (email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
-}
-
 function openView(u: Item) {
   selected.value = { ...u };
   viewOpen.value = true;
@@ -330,7 +324,6 @@ function openEdit(u: Item) {
   editForm.value = {
     username: u.username,
     password: '',
-    email: u.email || '',
     status: u.status,
     expire_at: (u.expire_at || '').slice(0, 10),
     disable_after: (u.disable_after || '').slice(0, 10),
@@ -346,11 +339,6 @@ function openEdit(u: Item) {
 
 async function submitEdit() {
   if (!selected.value) return;
-  if (!validOptionalEmail(editForm.value.email)) {
-    editError.value = '请输入正确的邮箱地址';
-    document.getElementById('admin-user-edit-email')?.focus();
-    return;
-  }
   if (editForm.value.password.trim()) {
     const pErr = validatePassword(editForm.value.password.trim());
     if (pErr) {
@@ -366,8 +354,6 @@ async function submitEdit() {
       note: editForm.value.note.trim() || null,
       nodeGroupId: editForm.value.nodeGroupId
     };
-    const email = editForm.value.email.trim().toLowerCase();
-    if (email !== (selected.value.email || '').toLowerCase()) payload.email = email || null;
     if (editForm.value.password.trim()) {
       payload.password = editForm.value.password.trim();
     }
@@ -399,7 +385,7 @@ async function resetTokenInEdit() {
 }
 
 function openAdd() {
-  addForm.value = { username: '', password: '', email: '', expire_at: '', note: '', nodeGroupId: defaultGroupId.value };
+  addForm.value = { username: '', password: '', expire_at: '', note: '', nodeGroupId: defaultGroupId.value };
   showAddPassword.value = false;
   addError.value = '';
   addFieldError.value = {};
@@ -417,11 +403,6 @@ async function submitAdd() {
     addFieldError.value.password = pErr;
     return;
   }
-  if (!validOptionalEmail(addForm.value.email)) {
-    addError.value = '请输入正确的邮箱地址';
-    document.getElementById('admin-user-add-email')?.focus();
-    return;
-  }
   addError.value = '';
   addFieldError.value = {};
   try {
@@ -430,7 +411,6 @@ async function submitAdd() {
       body: JSON.stringify({
         username: addForm.value.username.trim(),
         password: addForm.value.password,
-        email: addForm.value.email.trim().toLowerCase() || null,
         expire_at: addForm.value.expire_at || null,
         note: addForm.value.note.trim() || null,
         nodeGroupId: addForm.value.nodeGroupId
@@ -601,6 +581,7 @@ tbody tr:has(.actions button:hover) { background: #edf4ff; }
 .email-hint { color: #64748b; font-size: 11px; line-height: 1.4; }
 .edit-input-shell { position: relative; width: 100%; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; min-height: 40px; box-sizing: border-box; }
 .edit-input { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #1f2937; min-height: 40px; padding: 8px 10px; font-size: 14px; font-family: inherit; }
+.edit-input.read-only-email { background: #f3f5fb; color: #475569; cursor: default; }
 .token-field { grid-column: 1 / -1; }
 .token-row { display: grid; grid-template-columns: 1fr auto; gap: 0; }
 .token-row .value { border-right: 0; border-radius: 8px 0 0 8px; }

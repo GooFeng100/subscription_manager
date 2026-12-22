@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 管理员邮箱改为只读
+
+- 当前目标与完成状态：按用户纠正，管理员编辑用户弹窗的邮箱已改为灰色只读；管理员新增用户不再填写邮箱。后台接口拒绝管理员提交邮箱字段，邮箱只能由用户通过账户安全页的验证码流程绑定。本地代码、构建、测试和更新均已完成，未推送公网。
+- 文件变更与关键命令：`frontend/src/pages/AdminUsersPage.vue` 移除新增邮箱入口和编辑邮箱提交，编辑时只读展示有效绑定邮箱；`backend/src/routes/stage2.ts` 移除管理员新增/修改邮箱身份的逻辑，并对 `POST /api/admin/users`、`PATCH /api/admin/users/:userId` 携带 `email` 的请求返回 403；`backend/test/auth-smoke.mjs` 覆盖接口拒绝、用户验证码绑定、管理员只读查看和常规备注修改；`docs/auth-module/README.md` 修正文档。测试脚本位于项目忽略目录 `backups/auth-ui-20261223/admin-user-email.mjs`。在本地项目目录 `/srv/projects/subscription-manager` 执行 `docker compose -f compose.yaml build app web`、隔离认证接口测试、`docker compose -f compose.yaml up -d --no-deps app web`、Playwright 界面模拟、`curl /health`、`docker compose ps`、`git diff --check`。
+- Docker/容器状态：本地 app、web、subconverter 均运行，`/health` HTTP 200，Mongo 和 Redis connected。隔离测试 app、Mongo、Redis 已停止；公网服务器未触碰。
+- API/界面状态：隔离接口测试确认管理员携带邮箱新增或修改均返回 403 且不改变用户或邮箱身份；管理员新增不带邮箱成功，用户通过验证码绑定后后台列表和修改响应仍显示邮箱，修改备注正常，删除用户仍清理身份。浏览器模拟确认编辑邮箱输入框为只读且实际背景灰色，保存请求不包含邮箱，新增弹窗无邮箱输入，列表邮箱筛选及隐藏编号保持正常；390px 宽度无横向溢出。未修改本地真实用户数据。
+- 下一步与阻点：用户刷新本地管理页面检查显示；邮箱绑定由用户在账户安全页完成。当前无阻点，继续本地开发，完成后再推送公网。
+
 ## 2026-12-23 管理员用户邮箱与隐藏编号
 
 - 当前目标与完成状态：按用户要求，将管理后台用户列表、筛选、详情、新增及修改表单中的“联系方式”改为实际绑定邮箱，并隐藏列表中的用户编号。管理员设置的邮箱会同步到邮箱身份，可用于登录和找回密码；清空会解除绑定。代码已完成并更新本地 app/web，未推送公网。
