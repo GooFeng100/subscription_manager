@@ -118,11 +118,11 @@ post("/email/bind", requireUser, async (req, res) => {
 });
 
 post("/email/unbind", requireUser, async (req, res) => {
-  const parsed = z.object({ password: passwordSchema }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ message: "请输入当前密码" });
+  const parsed = z.object({ confirm: z.literal(true) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "请先确认解除绑定" });
   const userId = new ObjectId(req.session.userId);
   const user = await usersCol().findOne({ _id: userId });
-  if (!user || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
+  if (!user) return res.status(404).json({ message: "账号不存在" });
   const result = await userIdentitiesCol().deleteOne({ user_id: userId, provider: "email", status: "active" });
   if (!result.deletedCount) return res.status(404).json({ message: "当前账号尚未绑定邮箱" });
   try {

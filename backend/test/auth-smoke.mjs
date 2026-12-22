@@ -98,14 +98,14 @@ try {
   const changedEmail = await request("/api/auth/email/bind", { email: "changed@example.test", code: "456789", password }, legacyLogin.cookie);
   assert.equal(changedEmail.data.ok, true);
   assert.equal(await db.collection("user_identities").countDocuments({ provider: "email", user_id: legacyId }), 1);
-  const wrongUnbind = await request("/api/auth/email/unbind", { password: "WrongPassword123" }, legacyLogin.cookie);
-  assert.equal(wrongUnbind.response.status, 403);
+  const unconfirmed = await request("/api/auth/email/unbind", {}, legacyLogin.cookie);
+  assert.equal(unconfirmed.response.status, 400);
   assert.equal(await db.collection("user_identities").countDocuments({ provider: "email", user_id: legacyId }), 1);
-  const unbound = await request("/api/auth/email/unbind", { password }, legacyLogin.cookie);
+  const unbound = await request("/api/auth/email/unbind", { confirm: true }, legacyLogin.cookie);
   assert.equal(unbound.data.ok, true);
   const afterUnbind = await request("/api/auth/identities", undefined, legacyLogin.cookie, "GET");
   assert.equal(afterUnbind.data.email, null);
-  const repeatedUnbind = await request("/api/auth/email/unbind", { password }, legacyLogin.cookie);
+  const repeatedUnbind = await request("/api/auth/email/unbind", { confirm: true }, legacyLogin.cookie);
   assert.equal(repeatedUnbind.response.status, 404);
   await seedCode("bind", "changed@example.test", "678901");
   const rebound = await request("/api/auth/email/bind", { email: "changed@example.test", code: "678901", password }, legacyLogin.cookie);

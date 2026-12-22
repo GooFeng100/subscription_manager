@@ -25,10 +25,9 @@
         <p v-if="bindMessage" :role="bindError ? 'alert' : 'status'" class="feedback" :class="{ error: bindError }">{{ bindMessage }}</p>
         <button class="btn secondary" type="button" :disabled="busy || sendingBindCode" @click="closeEmailForm">取消</button>
       </div>
-      <div v-if="identities.email && emailUnbindOpen" class="panel-fields">
-        <label for="security-unbind-password">当前密码</label>
-        <input id="security-unbind-password" v-model="unbindPassword" type="password" autocomplete="current-password" placeholder="用于确认本人操作" :disabled="busy" />
-        <button class="btn primary" type="button" :disabled="busy || unbindPassword.length < 8" @click="unbindEmail">{{ busy ? '处理中...' : '确认解除绑定' }}</button>
+      <div v-if="identities.email && emailUnbindOpen" class="panel-fields" role="group" aria-label="解除邮箱绑定确认">
+        <p class="hint-box">确定解除绑定 {{ identities.email }} 吗？解除后将无法通过该邮箱登录或找回密码。</p>
+        <button class="btn primary" type="button" :disabled="busy" @click="unbindEmail">{{ busy ? '处理中...' : '确认解除绑定' }}</button>
         <p v-if="unbindMessage" :role="unbindError ? 'alert' : 'status'" class="feedback" :class="{ error: unbindError }">{{ unbindMessage }}</p>
         <button class="btn secondary" type="button" :disabled="busy" @click="closeEmailUnbind">取消</button>
       </div>
@@ -104,7 +103,6 @@ const emailUnbindOpen = ref(false);
 const emailNotice = ref('');
 const email = ref('');
 const password = ref('');
-const unbindPassword = ref('');
 const unbindMessage = ref('');
 const unbindError = ref(false);
 const sendingBindCode = ref(false);
@@ -163,13 +161,11 @@ function closeEmailForm() {
 function openEmailUnbind() {
   emailNotice.value = '';
   unbindMessage.value = '';
-  unbindPassword.value = '';
   emailUnbindOpen.value = true;
 }
 
 function closeEmailUnbind() {
   emailUnbindOpen.value = false;
-  unbindPassword.value = '';
   unbindMessage.value = '';
 }
 
@@ -234,12 +230,12 @@ async function bindEmail() {
   }
 }
 async function unbindEmail() {
-  if (busy.value || !identities.value.email || unbindPassword.value.length < 8) return;
+  if (busy.value || !emailUnbindOpen.value || !identities.value.email) return;
   busy.value = true;
   unbindMessage.value = '正在解除绑定...';
   unbindError.value = false;
   try {
-    await api('/api/auth/email/unbind', { method: 'POST', body: JSON.stringify({ password: unbindPassword.value }) });
+    await api('/api/auth/email/unbind', { method: 'POST', body: JSON.stringify({ confirm: true }) });
     identities.value = { ...identities.value, email: null };
     closeEmailUnbind();
     emailNotice.value = '邮箱已解除绑定';

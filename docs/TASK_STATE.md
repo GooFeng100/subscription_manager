@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 邮箱解绑改为二次确认
+
+- 当前目标与完成状态：按用户最新要求，解除邮箱绑定不再输入密码。已绑定时点击“解除绑定”只展开风险提示与“确认解除绑定 / 取消”；确认后执行解绑，取消不调用接口。代码已完成并更新本地 app/web，未推送公网。
+- 文件变更与关键命令：`frontend/src/pages/AccountSecurityPage.vue` 移除解绑密码输入和状态，改为页面二次确认；`backend/src/routes/email-auth.ts` 移除解绑密码校验，要求已登录且请求体为 `confirm:true`；`backend/test/auth-smoke.mjs` 验证未确认拒绝与确认解绑；更新 `docs/auth-module/README.md` 和本文件。在 `/srv/projects/subscription-manager` 执行 `docker compose -f compose.yaml build app web`、`docker compose -f compose.yaml up -d --no-deps app web`、隔离认证接口测试、Playwright 移动端交互测试、`curl` 健康/鉴权检查和 `git diff --check`。
+- Docker/容器状态：本地 app、web、subconverter 运行，`/health` HTTP 200；隔离测试 app、Mongo、Redis 已停止，公网服务器和真实用户数据库未修改。
+- API/界面状态：隔离测试中，已登录请求缺少 `confirm:true` 返回 400 且邮箱身份保留，确认后解绑成功、身份列表邮箱置空、重复解绑返回 404；未登录解绑返回 401。浏览器模拟验证取消时无解绑请求、确认时发送一次 `{confirm:true}`、进行中按钮禁用、绑定后验证表单保持收起，390px 无横向溢出。浏览器写入接口均拦截，未操作真实账号。
+- 下一步与阻点：用户刷新本地账号安全页即可使用二次确认解绑；真实账号的解绑需本人在已登录会话中点击确认。本轮无阻点，继续本地开发，完成后再推送公网。
+
 ## 2026-12-23 邮箱绑定/解绑界面收起与解绑接口
 
 - 当前目标与完成状态：按用户要求，账户安全页在未绑定邮箱时只显示“绑定”，点击后展开当前密码和邮箱验证码表单；绑定后只显示当前邮箱与“解除绑定”，点击后展开当前密码确认，成功后回到未绑定状态。代码已完成并更新本地 app/web，未推送公网。
