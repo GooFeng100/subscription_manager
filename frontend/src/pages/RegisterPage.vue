@@ -46,13 +46,12 @@
       />
       <LoadingButton
         :loading="loading"
-        :disabled="!configLoaded || !username || (emailEnabled && (!email || !code)) || !password || !confirmPassword || password !== confirmPassword"
         loading-text="注册中..."
         @click="submit"
       >
         注册
       </LoadingButton>
-      <p class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
+      <p class="msg" :role="msgType === 'err' ? 'alert' : 'status'" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <hr class="divider" />
       <p class="switch">已有账号？<RouterLink to="/login">立即登录</RouterLink></p>
     </form>
@@ -166,22 +165,54 @@ function startCooldown(address: string) {
 }
 
 async function submit() {
-  if (!configLoaded.value || !username.value || !password.value || !confirmPassword.value || loading.value || (emailEnabled.value && (!email.value || !code.value))) return;
+  if (loading.value) return;
+  function showError(message: string, fieldId?: string) {
+    msg.value = message;
+    msgType.value = 'err';
+    if (fieldId) document.getElementById(fieldId)?.focus();
+  }
+  if (!configLoaded.value) {
+    showError('注册配置尚未加载，请刷新页面重试');
+    return;
+  }
   const uErr = validateUsername(username.value);
   if (uErr) {
-    msg.value = uErr;
-    msgType.value = 'err';
+    showError(uErr, 'register-username');
     return;
+  }
+  if (emailEnabled.value) {
+    if (!email.value.trim()) {
+      showError('请输入邮箱', 'register-email');
+      return;
+    }
+    if (!validEmail.value || normalizedEmail.value.length > 254) {
+      showError('请输入正确的邮箱地址', 'register-email');
+      return;
+    }
+    if (!code.value.trim()) {
+      showError('请输入邮箱验证码', 'register-code');
+      return;
+    }
+    if (!/^\d{6}$/.test(code.value.trim())) {
+      showError('请输入 6 位数字邮箱验证码', 'register-code');
+      return;
+    }
   }
   const pErr = validatePassword(password.value);
   if (pErr) {
-    msg.value = pErr;
-    msgType.value = 'err';
+    showError(pErr, 'register-password');
+    return;
+  }
+  if (password.value.length > 128) {
+    showError('密码不能超过 128 位', 'register-password');
+    return;
+  }
+  if (!confirmPassword.value) {
+    showError('请再次输入密码', 'register-confirm-password');
     return;
   }
   if (password.value !== confirmPassword.value) {
-    msg.value = '两次输入的密码不一致';
-    msgType.value = 'err';
+    showError('两次输入的密码不一致', 'register-confirm-password');
     return;
   }
 

@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 注册按钮未满足要求时的提示
+
+- 当前目标与完成状态：按用户截图反馈，注册页在用户名、邮箱验证码或密码等要求未满足时，点击“注册”会显示首个具体错误并聚焦对应输入框；提交中仍禁用按钮，防止重复请求。代码已完成并更新本地 web，未推送公网。
+- 文件变更与关键命令：`frontend/src/pages/RegisterPage.vue` 移除未填表单时对注册按钮的禁用条件，补充配置、用户名、邮箱格式、六位数字验证码、密码长度、确认密码校验及表单内 `alert`；`docs/auth-module/README.md` 记录交互。开发、构建、测试和 Compose 均在 `/srv/projects/subscription-manager` 执行：`docker compose -f compose.yaml build web`、`docker compose -f compose.yaml up -d --no-deps web`、Playwright Chromium 模拟注册表单、`curl /register` 和 `/health`、`docker compose ps`、`git diff --check`。浏览器脚本位于项目忽略目录 `backups/auth-ui-20261223/register-validation.mjs`。
+- Docker/容器状态：本地 web 已重建并运行；app、subconverter 保持原容器运行。`/health` HTTP 200；公网服务器未触碰。
+- API/界面状态：390px 浏览器测试确认空用户名、短用户名、缺少邮箱验证码、确认密码不一致均给出相应提示并聚焦字段；无效输入没有注册请求，全部满足后才发送一次请求。邮箱未启用时原用户名密码兼容注册流程仍可提交。`/register` HTTP 200，移动端无横向溢出。测试拦截了注册写入接口，未创建真实账号或发送邮件。
+- 下一步与阻点：用户刷新本地注册页即可验证新提示；继续本地开发，全部完成后再推送公网。当前无阻点。
+
 ## 2026-12-23 未绑定邮箱验证码请求提示
 
 - 当前目标与完成状态：按用户反馈，登录页对未绑定邮箱明确显示“邮箱未绑定”，不再显示仿佛已发送邮件的成功提示；找回密码入口同步处理。后端在实际发信前核对有效邮箱身份及关联用户状态。代码已完成并更新本地 app，未推送公网。
