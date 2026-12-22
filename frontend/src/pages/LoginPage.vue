@@ -3,13 +3,21 @@
     <form class="form" @submit.prevent="submit">
       <FormField
         v-model="username"
-        :label="mode === 'code' ? '邮箱' : emailEnabled ? '用户名或邮箱' : '用户名'"
+        label="用户名或邮箱"
         id="login-username"
         name="username"
-        :placeholder="mode === 'code' ? '请输入已绑定邮箱' : emailEnabled ? '请输入用户名或邮箱' : '请输入用户名'"
+        placeholder="请输入用户名或已绑定邮箱"
         autocomplete="username"
         :icon-src="usernameIcon"
       />
+      <div v-if="isEmail" class="email-mode">
+        <span class="mode-label">邮箱登录方式</span>
+        <div class="mode-options" role="group" aria-label="邮箱登录方式">
+          <button type="button" :class="{ active: mode === 'password' }" :aria-pressed="mode === 'password'" @click="mode = 'password'">密码</button>
+          <button type="button" :class="{ active: mode === 'code' }" :aria-pressed="mode === 'code'" :disabled="!emailEnabled || !validEmail" @click="mode = 'code'">验证码{{ emailEnabled ? '' : '（待启用）' }}</button>
+        </div>
+        <p v-if="!emailEnabled" class="mode-hint">邮箱验证码暂未启用，可使用已绑定邮箱和密码登录。</p>
+      </div>
       <FormField v-if="mode === 'password'"
         v-model="password"
         label="密码"
@@ -22,19 +30,17 @@
       />
       <div v-else class="code-row">
         <FormField v-model="code" label="邮箱验证码" id="login-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" inputmode="numeric" />
-        <button type="button" :disabled="sending || !username" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
+        <button type="button" :disabled="sending || !validEmail || !emailEnabled" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
       </div>
       <TurnstileChallenge v-if="mode === 'code'" ref="turnstile" v-model="turnstileToken" action="email_login" />
-      <LoadingButton :loading="loading" :disabled="!username || (mode === 'password' ? !password : !code)" loading-text="登录中..." @click="submit">
+      <LoadingButton :loading="loading" :disabled="!username || (mode === 'password' ? !password : !validEmail || !emailEnabled || !code)" loading-text="登录中..." @click="submit">
         登录
       </LoadingButton>
-      <section class="alternative-methods" aria-labelledby="login-methods-title">
-        <h2 id="login-methods-title">其他登录方式</h2>
-        <button class="mode-button" type="button" :disabled="!emailEnabled" @click="mode = mode === 'password' ? 'code' : 'password'">{{ mode === 'password' ? '邮箱验证码登录' : '返回密码登录' }}{{ emailEnabled ? '' : '（待启用）' }}</button>
-        <a v-if="googleEnabled" class="mode-button google-link" href="/api/auth/google/start">使用 Google 登录</a>
-        <button v-else class="mode-button" type="button" disabled>Google 登录（待启用）</button>
-        <p v-if="!emailEnabled || !googleEnabled" class="feature-hint">未配置的登录方式暂不可用，用户名和密码仍可正常登录。</p>
-      </section>
+      <div class="google-method">
+        <span>其他登录方式</span>
+        <a v-if="googleEnabled" class="google-button" href="/api/auth/google/start"><img :src="googleIcon" alt="" aria-hidden="true" />使用 Google 登录</a>
+        <button v-else class="google-button" type="button" disabled><img :src="googleIcon" alt="" aria-hidden="true" />Google 登录（待启用）</button>
+      </div>
       <p class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <hr class="divider" />
       <p class="switch">没有账号？<RouterLink to="/register">立即注册</RouterLink></p>
@@ -47,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import AuthLayout from '../components/auth/AuthLayout.vue';
 import FormField from '../components/ui/FormField.vue';
@@ -58,6 +64,7 @@ import { postAuthJson } from '../lib/auth-request';
 import { getHomePath } from '../lib/auth-navigation';
 import usernameIcon from '../assets/icons/username.png';
 import passwordIcon from '../assets/icons/password.png';
+import googleIcon from '../assets/icons/google.png';
 
 type Session = {
   authenticated?: boolean;
@@ -78,6 +85,8 @@ const emailEnabled = ref(false);
 const loading = ref(false);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
+const isEmail = computed(() => username.value.trim().includes('@'));
+const validEmail = computed(() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(username.value.trim()));
 
 function clearMessage() {
   if (!msg.value) return;
@@ -85,7 +94,13 @@ function clearMessage() {
   msgType.value = '';
 }
 
-watch([username, password], () => {
+watch(username, () => {
+  code.value = '';
+  turnstileToken.value = '';
+  if (!isEmail.value) mode.value = 'password';
+});
+
+watch([username, password, code], () => {
   if (msgType.value === 'err') {
     clearMessage();
   }
@@ -103,9 +118,9 @@ async function redirectIfAuthenticated() {
 }
 
 async function submit() {
-  if (!username.value || (mode.value === 'password' ? !password.value : !code.value) || loading.value) return;
+  if (!username.value || (mode.value === 'password' ? !password.value : !validEmail.value || !emailEnabled.value || !code.value) || loading.value) return;
   if (!username.value.trim()) {
-    msg.value = '请输入用户名';
+    msg.value = '请输入用户名或邮箱';
     msgType.value = 'err';
     return;
   }
@@ -129,7 +144,7 @@ async function submit() {
 }
 
 async function sendCode() {
-  if (sending.value || !username.value) return;
+  if (sending.value || !emailEnabled.value || !validEmail.value) return;
   sending.value = true;
   const result = await postAuthJson('login', '/api/auth/email/login-code', { email: username.value.trim(), turnstileToken: turnstileToken.value });
   turnstile.value?.reset();
@@ -158,12 +173,21 @@ onMounted(() => {
   gap: 12px;
 }
 .code-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
-.code-row button, .mode-button { min-height: 42px; padding: 8px 12px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; font-size: 13px; font-weight: 600; }
-.google-link { display: grid; place-items: center; text-decoration: none; }
-.code-row button:disabled, .mode-button:disabled { opacity: .55; cursor: not-allowed; }
-.alternative-methods { display: grid; gap: 8px; padding: 12px; border: 1px solid #d8deea; border-radius: 10px; background: #f8faff; }
-.alternative-methods h2 { margin: 0; color: #173c85; font-size: 15px; }
-.feature-hint { margin: 0; color: #5f6f8a; font-size: 12px; line-height: 1.5; }
+.code-row button { min-height: 42px; padding: 8px 12px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; font-size: 13px; font-weight: 600; }
+.code-row button:disabled { opacity: .55; cursor: not-allowed; }
+.email-mode { display: grid; gap: 7px; }
+.mode-label { color: #111827; font-size: 14px; font-weight: 600; }
+.mode-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mode-options button { min-height: 42px; border: 1px solid #c8d0dd; border-radius: 8px; background: #fff; color: #364a70; cursor: pointer; font-weight: 600; }
+.mode-options button.active { border-color: #2f64df; background: #eff6ff; color: #1d4ed8; }
+.mode-options button:disabled { opacity: .55; cursor: not-allowed; }
+.mode-hint { margin: 0; color: #5f6f8a; font-size: 12px; line-height: 1.5; }
+.google-method { display: grid; gap: 8px; text-align: center; }
+.google-method > span { color: #64748b; font-size: 12px; }
+.google-button { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 42px; box-sizing: border-box; padding: 8px 12px; border: 1px solid #dadce0; border-radius: 8px; background: #fff; color: #1f1f1f; cursor: pointer; font-size: 14px; font-weight: 600; text-decoration: none; }
+.google-button img { display: block; width: 20px; height: 20px; object-fit: contain; }
+.google-button:disabled { opacity: .55; cursor: not-allowed; }
+.google-button:not(:disabled):hover { background: #f8faff; }
 
 .divider {
   border: 0;

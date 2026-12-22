@@ -1,5 +1,14 @@
 # TASK_STATE
 
+## 2026-12-23 登录方式与 Google 图标调整
+
+- 当前目标与完成状态：按用户明确要求，现有登录页只保留 Google 作为额外登录选项并显示官方彩色 G 图标；共用“用户名或邮箱”输入框，输入邮箱时在同一表单内选择密码或验证码，用户名保持密码登录。移除注册页的额外 Google 注册按钮。前端代码及本地浏览器交互验证完成，公网未推送。
+- 文件变更：`frontend/src/pages/LoginPage.vue` 将邮箱密码/验证码切换移至输入框下，邮箱格式有效且邮件服务启用时才能选验证码；更换邮箱时清空旧验证码，Google 按钮保留为唯一额外登录入口。`frontend/src/pages/RegisterPage.vue` 删除 Google 注册按钮及无用状态。新增 `frontend/src/assets/icons/google.png`，来自 Google Identity 官方彩色 G 图标。更新 `docs/auth-module/README.md` 和本文件；管理员页面及后端未改。
+- 关键命令：`curl` 下载 Google 官方图标；Node 20 容器内 `npm run build`；`docker compose -f compose.yaml build web`、`docker compose -f compose.yaml up -d --no-deps web`；Playwright 模拟邮件/Google 启用与未启用状态，检查用户名/邮箱切换、密码与验证码提交 payload、Google 图标与入口、注册页移除额外按钮、390px 页面无横向溢出；`git diff --check`。所有开发、构建、测试、Compose 命令均在 `/srv/projects/subscription-manager` 执行。
+- Docker/容器状态：仅本地 web 已重建并运行；app、subconverter、Mongo、Redis、Caddy 未重建，公网服务器未触碰。
+- API/界面状态：浏览器模拟验证邮箱密码走 `/api/auth/login` 且 `username` 是邮箱，邮箱验证码走 `/api/auth/email/login` 且 payload 含邮箱/验证码；用户名输入不显示验证码选项。无邮件配置时验证码不可选，无 Google 配置时 Google 按钮不可点击。测试未对生产数据提交注册或真实登录请求；本地邮件/Google 凭据仍未配置。
+- 下一步与阻点：继续本地开发；真实邮箱验证码与 Google OAuth 需配置外部凭据后验收，开发完成后才推送公网。当前 UI 调整无阻点。
+
 ## 2026-12-23 本地用户端新认证模块界面整合
 
 - 当前目标与完成状态：按用户提供的注册页截图，保留现有白色卡片、蓝色控件和移动端单列版式，将新增邮箱验证码、Google 登录/注册、找回密码、账号安全和登录设备模块融入现有登录、注册及用户端页面。代码、本地构建、浏览器页面及交互验证完成；仅本地 web 容器更新，未推送公网。邮件、Google 凭据未配置时，新入口可见但标明待启用并禁止无法完成的操作，用户名密码注册登录继续可用。管理员页面未改。

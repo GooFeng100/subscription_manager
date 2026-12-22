@@ -51,11 +51,6 @@
       >
         注册
       </LoadingButton>
-      <div class="alternative-method">
-        <span>其他注册方式</span>
-        <a v-if="googleEnabled" class="google-button" href="/api/auth/google/start">使用 Google 注册</a>
-        <button v-else class="google-button" type="button" disabled>Google 注册待启用</button>
-      </div>
       <p class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <hr class="divider" />
       <p class="switch">已有账号？<RouterLink to="/login">立即登录</RouterLink></p>
@@ -94,7 +89,6 @@ const sending = ref(false);
 const turnstileToken = ref('');
 const turnstile = ref<{ reset: () => void } | null>(null);
 const emailEnabled = ref(false);
-const googleEnabled = ref(false);
 const configLoaded = ref(false);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
@@ -175,9 +169,8 @@ async function submit() {
 
 onMounted(() => {
   void redirectIfAuthenticated();
-  void fetch('/config').then((response) => response.json()).then((config: { emailEnabled?: boolean; googleEnabled?: boolean }) => {
+  void fetch('/config').then((response) => response.json()).then((config: { emailEnabled?: boolean }) => {
     emailEnabled.value = Boolean(config.emailEnabled);
-    googleEnabled.value = Boolean(config.googleEnabled);
     configLoaded.value = true;
   }).catch(() => { msg.value = '暂时无法读取注册配置，请刷新页面'; msgType.value = 'err'; });
 });
@@ -195,11 +188,8 @@ onMounted(() => {
 .feature-status.available { background: #eaf7ef; color: #15803d; }
 .feature-hint { margin: 0; color: #5f6f8a; font-size: 12px; line-height: 1.5; }
 .code-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
-.code-button, .google-button { min-height: 42px; padding: 8px 12px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; font-size: 13px; font-weight: 600; }
-.code-button:disabled, .google-button:disabled { opacity: .55; cursor: not-allowed; }
-.alternative-method { display: grid; gap: 8px; text-align: center; }
-.alternative-method span { color: #64748b; font-size: 12px; }
-.google-button { display: grid; place-items: center; text-decoration: none; }
+.code-button { min-height: 42px; padding: 8px 12px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; font-size: 13px; font-weight: 600; }
+.code-button:disabled { opacity: .55; cursor: not-allowed; }
 
 .divider {
   border: 0;
