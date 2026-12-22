@@ -1,6 +1,6 @@
 <template>
   <UserMobileLayout title="账号安全" subtitle="管理邮箱、Google 账号和登录设备">
-    <section class="panel">
+    <section v-if="emailEnabled" class="panel">
       <h2>邮箱</h2>
       <p>当前邮箱：{{ identities.email || '尚未绑定' }}</p>
       <label for="security-email">新邮箱</label>
@@ -46,6 +46,7 @@ type SessionItem = { id: string; current: boolean; ip: string | null; userAgent:
 const identities = ref<{ email: string | null; google: boolean }>({ email: null, google: false });
 const sessions = ref<SessionItem[]>([]);
 const googleEnabled = ref(false);
+const emailEnabled = ref(false);
 const email = ref('');
 const password = ref('');
 const code = ref('');
@@ -59,8 +60,9 @@ async function load() {
   try {
     identities.value = await api('/api/auth/identities');
     sessions.value = (await api<{ sessions: SessionItem[] }>('/api/auth/sessions')).sessions;
-    const config = await api<{ googleEnabled?: boolean }>('/config');
+    const config = await api<{ googleEnabled?: boolean; emailEnabled?: boolean }>('/config');
     googleEnabled.value = Boolean(config.googleEnabled);
+    emailEnabled.value = Boolean(config.emailEnabled);
   } catch (e) { message.value = (e as Error).message; error.value = true; }
 }
 

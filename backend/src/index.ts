@@ -23,6 +23,7 @@ import { getCurrentSubVersion } from "./services/subscription-version.js";
 import { authSessionStore } from "./lib/session-store.js";
 import { googleConfigured } from "./services/google-oidc.js";
 import { turnstileConfigured } from "./services/turnstile.js";
+import { emailAuthConfigured } from "./services/email-code.js";
 
 async function bootstrap() {
   await connectDb();
@@ -37,10 +38,16 @@ async function bootstrap() {
   app.use((req, res, next) => {
     if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
     const origin = req.get("origin");
-    const allowed = new Set([new URL(env.APP_BASE_URL).origin, ...(env.AUTH_ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean)]);
-    if (origin && !allowed.has(origin)) return res.status(403).json({ message: "Invalid request origin" });
     if (req.get("sec-fetch-site") === "cross-site") return res.status(403).json({ message: "Cross-site request denied" });
-    return next();
+    if (!origin) return next();
+    void getRuntimeSettings().then((settings) => {
+      const urls = [env.APP_BASE_URL, settings.site_domain, ...(env.AUTH_ALLOWED_ORIGINS || "").split(",")];
+      const allowed = new Set(urls.flatMap((url) => {
+        try { return [new URL(url.trim()).origin]; } catch { return []; }
+      }));
+      if (!allowed.has(origin)) return res.status(403).json({ message: "Invalid request origin" });
+      return next();
+    }).catch(next);
   });
 
   app.use(
@@ -96,6 +103,7 @@ async function bootstrap() {
       appBaseUrl: settings.site_domain || env.APP_BASE_URL,
       nodeEnv: env.NODE_ENV,
       googleEnabled: googleConfigured(),
+      emailEnabled: emailAuthConfigured(),
       turnstileEnabled: turnstileConfigured(),
       turnstileSiteKey: turnstileConfigured() ? env.TURNSTILE_SITE_KEY : undefined
     });

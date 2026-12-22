@@ -4,6 +4,10 @@ import { redis } from "../lib/redis.js";
 
 export type EmailCodePurpose = "register" | "bind" | "login" | "reset";
 
+export function emailAuthConfigured() {
+  return env.EMAIL_PROVIDER === "resend" && Boolean(env.EMAIL_FROM && env.RESEND_API_KEY);
+}
+
 export function normalizeEmail(value: string) {
   return value.trim().toLowerCase();
 }
@@ -17,7 +21,7 @@ function codeKey(purpose: EmailCodePurpose, email: string) {
 }
 
 export async function sendEmailCode(purpose: EmailCodePurpose, email: string, ip: string) {
-  if (env.EMAIL_PROVIDER !== "resend" || !env.EMAIL_FROM || !env.RESEND_API_KEY) {
+  if (!emailAuthConfigured()) {
     throw new Error("Email delivery is not configured");
   }
   const ipKey = `sm:email-rate:ip:${digest(ip)}`;

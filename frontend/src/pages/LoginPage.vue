@@ -28,12 +28,12 @@
       <LoadingButton :loading="loading" :disabled="!username || (mode === 'password' ? !password : !code)" loading-text="登录中..." @click="submit">
         登录
       </LoadingButton>
-      <button class="mode-button" type="button" @click="mode = mode === 'password' ? 'code' : 'password'">{{ mode === 'password' ? '使用邮箱验证码登录' : '使用密码登录' }}</button>
+      <button v-if="emailEnabled" class="mode-button" type="button" @click="mode = mode === 'password' ? 'code' : 'password'">{{ mode === 'password' ? '使用邮箱验证码登录' : '使用密码登录' }}</button>
       <a v-if="googleEnabled" class="mode-button google-link" href="/api/auth/google/start">使用 Google 登录</a>
       <p class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <hr class="divider" />
       <p class="switch">没有账号？<RouterLink to="/register">立即注册</RouterLink></p>
-      <p class="switch"><RouterLink to="/forgot-password">忘记密码？</RouterLink></p>
+      <p v-if="emailEnabled" class="switch"><RouterLink to="/forgot-password">忘记密码？</RouterLink></p>
       <div class="actions">
         <RouterLink class="help-button" to="/help">使用帮助</RouterLink>
       </div>
@@ -69,6 +69,7 @@ const sending = ref(false);
 const turnstileToken = ref('');
 const turnstile = ref<{ reset: () => void } | null>(null);
 const googleEnabled = ref(false);
+const emailEnabled = ref(false);
 const loading = ref(false);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
@@ -134,7 +135,10 @@ async function sendCode() {
 
 onMounted(() => {
   void redirectIfAuthenticated();
-  void fetch('/config').then((resp) => resp.json()).then((data: { googleEnabled?: boolean }) => { googleEnabled.value = Boolean(data.googleEnabled); }).catch(() => undefined);
+  void fetch('/config').then((resp) => resp.json()).then((data: { googleEnabled?: boolean; emailEnabled?: boolean }) => {
+    googleEnabled.value = Boolean(data.googleEnabled);
+    emailEnabled.value = Boolean(data.emailEnabled);
+  }).catch(() => undefined);
   const error = new URLSearchParams(window.location.search).get('error');
   if (error) {
     msg.value = error === 'link_existing_account' ? '此邮箱已有账号，请先用原方式登录后绑定 Google' : 'Google 登录未完成，请重试';

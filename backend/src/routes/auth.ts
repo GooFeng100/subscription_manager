@@ -16,7 +16,7 @@ import { getRuntimeSettings } from "../lib/runtime-settings.js";
 import { syncUserLifecycle } from "../services/user-lifecycle.js";
 import { getCurrentSubVersion } from "../services/subscription-version.js";
 import { getDefaultNodeGroup } from "../services/node-groups.js";
-import { normalizeEmail, consumeEmailCode } from "../services/email-code.js";
+import { normalizeEmail, consumeEmailCode, emailAuthConfigured } from "../services/email-code.js";
 import { startAuthSession } from "../services/session-auth.js";
 import { listUserSessions, publicSessionId, revokeUserSession } from "../lib/session-store.js";
 import { safeHandler } from "../lib/async-route.js";
@@ -32,9 +32,11 @@ const usernameSchema = z
   .max(64)
   .regex(/^[A-Za-z][A-Za-z0-9]*$/, "Username must start with a letter and contain only letters or numbers");
 
-const userAuthSchema = z.object({
+const legacyUserAuthSchema = z.object({
   username: usernameSchema,
-  password: z.string().min(8).max(128),
+  password: z.string().min(8).max(128)
+});
+const userAuthSchema = legacyUserAuthSchema.extend({
   email: z.string().email().max(254),
   code: z.string().regex(/^\d{6}$/)
 });
@@ -84,12 +86,14 @@ post("/register", async (req, res) => {
   if (!settings.registration_enabled) {
     return res.status(403).json({ message: "Registration is disabled" });
   }
-  const parsed = userAuthSchema.safeParse(req.body);
+  const emailEnabled = emailAuthConfigured();
+  const parsed = (emailEnabled ? userAuthSchema : legacyUserAuthSchema).safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Invalid request payload" });
   }
-  const { username, password, code } = parsed.data;
-  const email = normalizeEmail(parsed.data.email);
+  const { username, password } = parsed.data;
+  const email = emailEnabled ? normalizeEmail((parsed.data as z.infer<typeof userAuthSchema>).email) : null;
+  const code = emailEnabled ? (parsed.data as z.infer<typeof userAuthSchema>).code : null;
   const ip = clientIp(req.ip);
   const ua = userAgent(req.get("user-agent"));
   const ipAllowed = await checkRegisterIpLimit(ip);
@@ -132,25 +136,27 @@ post("/register", async (req, res) => {
     return res.status(409).json({ message: "Username already exists" });
   }
 
-  if (await userIdentitiesCol().findOne({ provider: "email", provider_subject: email })) {
+  if (email && await userIdentitiesCol().findOne({ provider: "email", provider_subject: email })) {
     return res.status(409).json({ message: "Email already in use" });
   }
-  if (!await consumeEmailCode("register", email, code)) {
+  if (email && !await consumeEmailCode("register", email, code || "")) {
     return res.status(400).json({ message: "验证码无效或已过期" });
   }
 
   const now = new Date();
   const password_hash = await bcrypt.hash(password, 12);
   const defaultGroup = await getDefaultNodeGroup();
-  let reservation: ObjectId;
-  try {
-    const result = await userIdentitiesCol().insertOne({
-      provider: "email", provider_subject: email, status: "pending",
-      verified_at: now, created_at: now, updated_at: now
-    });
-    reservation = result.insertedId;
-  } catch {
-    return res.status(409).json({ message: "Email already in use" });
+  let reservation: ObjectId | null = null;
+  if (email) {
+    try {
+      const result = await userIdentitiesCol().insertOne({
+        provider: "email", provider_subject: email, status: "pending",
+        verified_at: now, created_at: now, updated_at: now
+      });
+      reservation = result.insertedId;
+    } catch {
+      return res.status(409).json({ message: "Email already in use" });
+    }
   }
   let insertedUserId: ObjectId | null = null;
   try {
@@ -160,16 +166,18 @@ post("/register", async (req, res) => {
       disable_after: null, created_at: now, updated_at: now, last_login_at: null
     });
     insertedUserId = inserted.insertedId;
-    const linked = await userIdentitiesCol().updateOne(
-      { _id: reservation, status: "pending" },
-      { $set: { user_id: inserted.insertedId, status: "active", updated_at: new Date() } }
-    );
-    if (linked.matchedCount !== 1) throw new Error("Identity reservation disappeared");
+    if (reservation) {
+      const linked = await userIdentitiesCol().updateOne(
+        { _id: reservation, status: "pending" },
+        { $set: { user_id: inserted.insertedId, status: "active", updated_at: new Date() } }
+      );
+      if (linked.matchedCount !== 1) throw new Error("Identity reservation disappeared");
+    }
   } catch (error) {
     // Keep the reservation if compensation fails, so the verified email cannot be claimed again.
     try {
       if (insertedUserId) await usersCol().deleteOne({ _id: insertedUserId });
-      await userIdentitiesCol().deleteOne({ _id: reservation, status: "pending" });
+      if (reservation) await userIdentitiesCol().deleteOne({ _id: reservation, status: "pending" });
     } catch (compensationError) { console.error("Registration compensation failed:", compensationError); }
     if (error instanceof Error && error.message.includes("E11000")) return res.status(409).json({ message: "Username already exists" });
     console.error("Registration failed:", error);

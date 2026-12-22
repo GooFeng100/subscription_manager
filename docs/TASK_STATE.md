@@ -1,5 +1,14 @@
 # TASK_STATE
 
+## 2026-12-23 认证模块兼容模式部署与验证
+
+- 当前目标与完成状态：按用户确认的方案 1，将 `codex/auth-module` 部署到 `/srv/projects/subscription-manager` 本机局域网入口并验证。app/web 已更新，`http://127.0.0.1:8084` 和局域网 `:8084` 使用新版；邮件、Google 未配置，保留用户名密码注册与登录。公开域名 `https://sub.889100.xyz` 的 `/config` 仍返回无 `emailEnabled` 等字段的旧版响应，不是本次更新入口，因此公网发布尚未完成。
+- 文件变更：`backend/src/index.ts` 的 Origin 校验兼容后台 `site_domain` 与 `.env` 的 `APP_BASE_URL`；`backend/src/routes/auth.ts`、`backend/src/services/email-code.ts` 增加邮件未配置时的旧注册兼容路径和公开功能标志；前端注册、登录、账号安全页按功能标志显示入口；更新 `docs/auth-module/README.md` 和本文件。未修改生产 `.env`、数据库业务记录或订阅 token。
+- 关键命令：`docker compose -f compose.yaml build app web`、`docker compose -f compose.yaml up -d --no-deps app web`；发现正式域名 Origin 差异后再次 `build app`、`up -d --no-deps app`；Node 20 容器运行后端 `npm run lint`、`npm run typecheck` 和前端 `npm run typecheck`，构建成功；隔离 `sm_auth_check_*` Mongo/Redis 环境验证无邮件凭据注册和登录；`mongodump --archive --gzip`、`mongorestore --dryRun`、`gzip -t`；生产 `curl`、Node HTTP 登录/会话测试、Chromium DOM 检查和 Mongo/订阅摘要比对。全部开发、构建、测试和 Compose 操作均在用户指定的 `/srv/projects/subscription-manager` 执行。
+- Docker/容器状态：`subscription-manager-app`、`subscription-manager-web` 已重建并运行，subconverter、shared Mongo/Redis、Caddy 未重建。`/health` HTTP 200，Mongo/Redis connected。旧版 app/web 回滚镜像已在本机标记为 `subscription-manager-app:pre-auth-20261223`、`subscription-manager-web:pre-auth-20261223`。备份在项目忽略目录 `backups/auth-20261223/`：Mongo 新生成归档已通过 dry run；Redis 文件是部署前已有的 RDB 副本，非新的实时快照。隔离测试容器均已停止。
+- API/界面状态：本机 `/config` 返回 `emailEnabled:false`、`googleEnabled:false`、`turnstileEnabled:false`；管理员真实登录 200、`/me` 200、设备会话列出且识别当前会话、退出 200、退出后 `/me` 401；受允许的局域网和正式域名 Origin 到注册接口进入参数校验返回 400，恶意域名 Origin 返回 403；邮件发送和 Google 登录入口均返回 503。Chromium 检查注册页只显示用户名和密码，登录页不展示未启用的邮箱/Google/找回入口。原 13 名用户的 `_id`、`sub_token`、状态、到期日和节点组摘要部署前后相同（SHA-256 `82e49d7cb8689a5babdfd7e3ca7bb046b7a406994cf10ddf7c694d61870a9dba`）；一个现有活跃用户的 SS 订阅 HTTP 200 且响应摘要不变（`18a6ac12ae5094e1b37fa07bfd734d1334c65bcd41b49123dafa4e543b0d47e1`）。用户 13、管理员 2、授权码 29、续期日志 6；新身份记录 0，未做生产注册写入。真实 Resend/Google/Turnstile 及公网浏览器流程未验收。
+- 下一步与阻点：查明 `https://sub.889100.xyz` 实际回源并把已验证版本发布到该入口；当前本机 Caddy 仅有 `:80` 局域网路由。启用完整认证前需配置 Resend 发信身份、Google OAuth 凭据和精确 HTTPS 回调、Turnstile 凭据，并将实际 `APP_BASE_URL` 与 Secure Cookie 配置改为公网 HTTPS，随后验收真实外部服务。生产依赖 `npm audit --omit=dev` 仍报告后端 7 项、前端 5 项漏洞，需单独评估升级；本轮未做破坏性依赖迁移。
+
 ## 2026-12-23 用户认证新增模块代码分支（未部署）
 
 - 当前目标与完成状态：按用户本轮明确授权，在 `/srv/projects/subscription-manager` 新建 `codex/auth-module` 分支并实现方案 C 的认证扩展代码。保留现有 `users._id`、`sub_token` 和订阅/授权业务表。邮箱绑定采用六位验证码；新注册要求用户名、邮箱、密码和验证码；用户名或已验证邮箱均可配密码登录。新 Google 用户须设置真实备用密码。代码及隔离回归完成，生产部署未进行。

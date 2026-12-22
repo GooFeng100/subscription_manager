@@ -19,7 +19,9 @@
 
 ## 运行配置
 
-生产环境应在现有 `.env` 设置以下值，再经隔离环境验收后安排上线：
+当前已在 `/srv/projects/subscription-manager` 的局域网入口以兼容模式部署。邮件和 Google 凭据尚未配置，因此 `/config` 返回 `emailEnabled:false`、`googleEnabled:false`；新注册沿用用户名和密码，登录仍用用户名和密码。配置完整邮件服务后，新注册自动要求用户名、邮箱、密码和六位邮箱验证码。
+
+启用完整认证能力前，应在现有 `.env` 设置以下值，并完成真实服务验收：
 
 | 变量 | 用途 |
 |---|---|
@@ -31,11 +33,11 @@
 | `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | 两项齐备才展示 Google 登录。Google Console 中精确登记 `<APP_BASE_URL 的 origin>/api/auth/google/callback`。 |
 | `TURNSTILE_ENABLED=true`、`TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY` | 验证码发送入口启用 Turnstile；前端提交 token，服务端核对 success、hostname、action。 |
 
-`/config` 只返回公开的 Google/Turnstile 功能状态及 Turnstile Site Key，绝不返回私钥。邮箱和 Google 服务不开启时，旧用户名密码登录仍可使用。新 Google 用户只有 Google 与用户名密码两种方式；如需邮箱密码/验证码登录，应在账号安全页用验证码绑定邮箱。
+`/config` 只返回公开的邮箱、Google、Turnstile 功能状态及 Turnstile Site Key，绝不返回私钥。邮箱和 Google 服务不开启时，旧用户名密码注册及登录仍可使用。新 Google 用户只有 Google 与用户名密码两种方式；如需邮箱密码/验证码登录，应在账号安全页用验证码绑定邮箱。来源校验同时接受 `.env` 中的 `APP_BASE_URL` 和后台运行设置 `site_domain` 的 origin。
 
 ## 数据与发布
 
-启动时 `ensureIndexes()` 在新增 `user_identities` 上创建 `(provider,provider_subject)` 唯一索引、`(user_id,provider)` 条件唯一索引。无需重建或导入 `users`，也不修改现有订阅 token。正式部署前应备份 Mongo/Redis、检查当前用户数据及索引，并在隔离环境验证备份恢复。认证代码尚未部署到生产容器，也未连接生产数据库执行写入。生产启用邮件/Google 后，应实际验证邮件送达、Google 回调、HTTPS Cookie、Turnstile 与反向代理 Origin。
+启动时 `ensureIndexes()` 在新增 `user_identities` 上创建 `(provider,provider_subject)` 唯一索引、`(user_id,provider)` 条件唯一索引。无需重建或导入 `users`，也不修改现有订阅 token。2026-12-23 已备份 Mongo/Redis 至项目内忽略目录 `backups/auth-20261223/`，重建 app/web 并完成局域网验证；原有 13 名用户的订阅字段摘要与真实 SS 订阅响应摘要部署前后一致。生产启用邮件/Google 后，应实际验证邮件送达、Google 回调、HTTPS Cookie、Turnstile 与反向代理 Origin。当前公开域名 `https://sub.889100.xyz` 仍返回旧版 `/config`，与本机局域网部署不是同一更新入口；需先查明该域名的实际后端或发布链路。
 
 ## 本地验证
 

@@ -10,12 +10,12 @@
         autocomplete="username"
         :icon-src="usernameIcon"
       />
-      <FormField v-model="email" label="邮箱" id="register-email" name="email" type="email" placeholder="用于验证和找回密码" autocomplete="email" />
-      <div class="code-row">
+      <FormField v-if="emailEnabled" v-model="email" label="邮箱" id="register-email" name="email" type="email" placeholder="用于验证和找回密码" autocomplete="email" />
+      <div v-if="emailEnabled" class="code-row">
         <FormField v-model="code" label="邮箱验证码" id="register-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" />
         <button type="button" :disabled="sending || !email" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
       </div>
-      <TurnstileChallenge ref="turnstile" v-model="turnstileToken" action="email_register" />
+      <TurnstileChallenge v-if="emailEnabled" ref="turnstile" v-model="turnstileToken" action="email_register" />
       <FormField
         v-model="password"
         label="密码"
@@ -38,7 +38,7 @@
       />
       <LoadingButton
         :loading="loading"
-        :disabled="!username || !email || !code || !password || !confirmPassword || password !== confirmPassword"
+        :disabled="!configLoaded || !username || (emailEnabled && (!email || !code)) || !password || !confirmPassword || password !== confirmPassword"
         loading-text="注册中..."
         @click="submit"
       >
@@ -81,6 +81,8 @@ const loading = ref(false);
 const sending = ref(false);
 const turnstileToken = ref('');
 const turnstile = ref<{ reset: () => void } | null>(null);
+const emailEnabled = ref(false);
+const configLoaded = ref(false);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
 
@@ -118,7 +120,7 @@ async function sendCode() {
 }
 
 async function submit() {
-  if (!username.value || !password.value || !confirmPassword.value || loading.value) return;
+  if (!configLoaded.value || !username.value || !password.value || !confirmPassword.value || loading.value) return;
   const uErr = validateUsername(username.value);
   if (uErr) {
     msg.value = uErr;
@@ -143,8 +145,7 @@ async function submit() {
   const result = await postAuthJson('register', '/api/auth/register', {
     username: username.value.trim(),
     password: password.value,
-    email: email.value.trim(),
-    code: code.value.trim()
+    ...(emailEnabled.value ? { email: email.value.trim(), code: code.value.trim() } : {})
   });
   if (!result.ok) {
     msg.value = result.message;
@@ -161,6 +162,10 @@ async function submit() {
 
 onMounted(() => {
   void redirectIfAuthenticated();
+  void fetch('/config').then((response) => response.json()).then((config: { emailEnabled?: boolean }) => {
+    emailEnabled.value = Boolean(config.emailEnabled);
+    configLoaded.value = true;
+  }).catch(() => { msg.value = '暂时无法读取注册配置，请刷新页面'; msgType.value = 'err'; });
 });
 </script>
 
