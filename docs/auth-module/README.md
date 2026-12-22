@@ -15,7 +15,7 @@
 | Google 绑定/解绑 | `/account/security`；绑定前核对当前密码，Google `sub` 唯一，解绑前核对当前密码。不会因邮箱相同自动合并账号。 |
 | 设备管理 | `GET /api/auth/sessions`、`DELETE /api/auth/sessions/:id`、`POST /api/auth/sessions/revoke-others`；公开设备 ID 是 Session ID 的 SHA-256 摘要。 |
 
-验证码存于 Redis，HMAC 哈希、五分钟有效、三次尝试、原子单次消费；同一邮箱同一用途一分钟后可重发，新码发出后旧码失效，发送请求另按邮箱/IP 限流。登录 Session 改为 Redis 存储，登录时重新生成 Session ID；受保护接口每次核对当前用户/管理员状态。密码变更、找回可撤销会话。新增变更请求检查 Origin 和 `Sec-Fetch-Site`；邮箱验证码请求可启用 Turnstile 服务端验证。Google OAuth 使用 state、PKCE、nonce，并验证 Google 签名、issuer、audience、期限及邮箱验证声明。
+验证码存于 Redis，HMAC 哈希、五分钟有效、三次尝试、原子单次消费；同一邮箱同一用途一分钟后可重发，新码发出后旧码失效，发送请求另按邮箱/IP 限流。登录和找回密码请求在发信前核对有效的邮箱绑定和账号状态：未绑定返回 404“邮箱未绑定”，禁用账号返回 403“账号已禁用”，均不发送邮件或启动重发倒计时。登录 Session 改为 Redis 存储，登录时重新生成 Session ID；受保护接口每次核对当前用户/管理员状态。密码变更、找回可撤销会话。新增变更请求检查 Origin 和 `Sec-Fetch-Site`；邮箱验证码请求可启用 Turnstile 服务端验证。Google OAuth 使用 state、PKCE、nonce，并验证 Google 签名、issuer、audience、期限及邮箱验证声明。
 
 ## 运行配置
 

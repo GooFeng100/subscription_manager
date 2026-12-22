@@ -37,6 +37,14 @@ async function request(path, body, cookie = "", method = "POST", origin = "") {
 }
 
 try {
+  const unboundEmail = "unbound@example.test";
+  for (const [path, purpose] of [["/api/auth/email/login-code", "login"], ["/api/auth/email/reset-code", "reset"]]) {
+    const unbound = await request(path, { email: unboundEmail });
+    assert.equal(unbound.response.status, 404);
+    assert.equal(unbound.data.message, "邮箱未绑定");
+    assert.equal(await redis.exists(`sm:email-code:${purpose}:${hash(unboundEmail)}`), 0);
+    assert.equal(await redis.exists(`sm:email-resend:${purpose}:${hash(unboundEmail)}`), 0);
+  }
   await seedCode("register", email, "123456");
   const blockedOrigin = await request("/api/auth/register", { username, password, email, code: "123456" }, "", "POST", "https://evil.example");
   assert.equal(blockedOrigin.response.status, 403);
@@ -61,6 +69,11 @@ try {
   assert.equal(otherMe.response.status, 401);
 
   await db.collection("users").updateOne({ _id: user._id }, { $set: { status: "disabled" } });
+  for (const path of ["/api/auth/email/login-code", "/api/auth/email/reset-code"]) {
+    const disabledCode = await request(path, { email });
+    assert.equal(disabledCode.response.status, 403);
+    assert.equal(disabledCode.data.message, "账号已禁用");
+  }
   const disabled = await request("/api/auth/me", undefined, login.cookie, "GET");
   assert.equal(disabled.response.status, 401);
   const disabledLogin = await request("/api/auth/login", { username, password });
@@ -105,6 +118,11 @@ try {
   assert.equal(unbound.data.ok, true);
   const afterUnbind = await request("/api/auth/identities", undefined, legacyLogin.cookie, "GET");
   assert.equal(afterUnbind.data.email, null);
+  for (const path of ["/api/auth/email/login-code", "/api/auth/email/reset-code"]) {
+    const unboundLegacy = await request(path, { email: "changed@example.test" });
+    assert.equal(unboundLegacy.response.status, 404);
+    assert.equal(unboundLegacy.data.message, "邮箱未绑定");
+  }
   const repeatedUnbind = await request("/api/auth/email/unbind", { confirm: true }, legacyLogin.cookie);
   assert.equal(repeatedUnbind.response.status, 404);
   await seedCode("bind", "changed@example.test", "678901");
@@ -119,7 +137,7 @@ try {
   assert.equal(resetLogin.data.userType, "user");
   const googleUnconfigured = await request("/api/auth/google/start", undefined, "", "GET");
   assert.equal(googleUnconfigured.response.status, 503);
-  console.log("Isolated auth smoke test passed: registration, password/email/OTP login, session revoke, disabled account, password change/reset, legacy binding, email change/unbind/rebind, OTP replay and Google-disabled behavior.");
+  console.log("Isolated auth smoke test passed: unbound/disabled email code rejection, registration, password/email/OTP login, session revoke, disabled account, password change/reset, legacy binding, email change/unbind/rebind, OTP replay and Google-disabled behavior.");
 } finally {
   await Promise.all([mongo.close(), redis.quit()]);
 }

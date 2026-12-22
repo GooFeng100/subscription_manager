@@ -52,10 +52,11 @@ post("/email/login-code", async (req, res) => {
   const identity = await userIdentitiesCol().findOne({ provider: "email", provider_subject: email, status: "active" });
   const user = identity?.user_id ? await usersCol().findOne({ _id: identity.user_id }) : null;
   if (!await verifyTurnstile(req, "email_login")) return res.status(403).json({ message: "人机验证失败，请重试" });
-  if (!user || user.status === "disabled") return res.json({ ok: true, message: "如果该邮箱已绑定账号，验证码将发送至邮箱" });
+  if (!user) return res.status(404).json({ message: "邮箱未绑定" });
+  if (user.status === "disabled") return res.status(403).json({ message: "账号已禁用" });
   try {
     const sent = await issueCode("login", email, req.ip || "unknown");
-    return res.status(sent ? 200 : 429).json({ ok: sent, message: sent ? "如果该邮箱已绑定账号，验证码将发送至邮箱" : "请求过于频繁，请稍后再试" });
+    return res.status(sent ? 200 : 429).json({ ok: sent, message: sent ? "验证码已发送" : "请求过于频繁，请稍后再试" });
   } catch (error) { return deliveryError(res, error); }
 });
 
@@ -138,11 +139,13 @@ post("/email/reset-code", async (req, res) => {
   if (!parsed.success) return res.status(400).json({ message: "邮箱格式不正确" });
   const email = normalizeEmail(parsed.data.email);
   const identity = await userIdentitiesCol().findOne({ provider: "email", provider_subject: email, status: "active" });
+  const user = identity?.user_id ? await usersCol().findOne({ _id: identity.user_id }) : null;
   if (!await verifyTurnstile(req, "email_reset")) return res.status(403).json({ message: "人机验证失败，请重试" });
-  if (!identity) return res.json({ ok: true, message: "如果该邮箱已绑定账号，验证码将发送至邮箱" });
+  if (!user) return res.status(404).json({ message: "邮箱未绑定" });
+  if (user.status === "disabled") return res.status(403).json({ message: "账号已禁用" });
   try {
     const sent = await issueCode("reset", email, req.ip || "unknown");
-    return res.status(sent ? 200 : 429).json({ ok: sent, message: sent ? "如果该邮箱已绑定账号，验证码将发送至邮箱" : "请求过于频繁，请稍后再试" });
+    return res.status(sent ? 200 : 429).json({ ok: sent, message: sent ? "验证码已发送" : "请求过于频繁，请稍后再试" });
   } catch (error) { return deliveryError(res, error); }
 });
 
