@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 本地启用 Resend 邮箱验证码
+
+- 当前目标与完成状态：用户已在 Resend 验证 `mail.889100.xyz` 并自行填写本地 `.env`。已在本地重建 app 容器以加载 `EMAIL_PROVIDER=resend`、发件地址和 API Key；功能开关及非投递接口验证完成，真实邮件送达及验证码闭环待用户提供测试收件邮箱。公网未推送。
+- 文件变更与关键命令：用户自行更新了 Git 忽略的 `.env`，本轮仅更新 `docs/TASK_STATE.md`；以仅显示“已配置/未配置”的脚本检查邮件配置，未输出密钥。执行 `docker compose -f compose.yaml up -d --no-deps --force-recreate app`、`curl /config`、`curl /health`、对邮箱验证码接口提交无效邮箱并检查 400、Playwright 检查注册页邮箱/验证码字段和 390px 宽度。命令均在 `/srv/projects/subscription-manager` 执行。
+- Docker/容器状态：本地 app 已重新创建并运行，web 和 subconverter 保持运行；`/health` HTTP 200。未变更公网服务器、Mongo 或 Redis 容器。
+- API/界面状态：`/config` 返回 `emailEnabled:true`、`googleEnabled:false`、`turnstileEnabled:false`；`/api/auth/email/register-code` 对无效邮箱返回 400“邮箱格式不正确”。注册页邮箱和验证码字段已启用，输入邮箱后“发送验证码”按钮可用；390px 无横向溢出。未发送真实邮件，未创建或修改真实用户数据。
+- 下一步与阻点：收到可访问的测试收件邮箱后，进行真实发送、收件及验证码注册/绑定闭环验收；验证码有 5 分钟有效期，需用户及时提供收到的验证码或在本地浏览器完成输入。缺少测试收件邮箱是当前真实投递验收的唯一阻点；后续仍只在本地开发，开发完成后才推送公网。
+
 ## 2026-12-23 改密模块并入账户安全
 
 - 当前目标与完成状态：按用户要求，将独立“改密”页面的表单直接整合进账户安全页“账号密码”卡片，移除用户端底部导航的“改密”项。旧 `/password` 地址跳转到账户安全页。代码、本地构建和浏览器交互验证完成；公网未推送。
