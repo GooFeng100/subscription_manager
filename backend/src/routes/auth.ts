@@ -265,7 +265,7 @@ post("/login", async (req, res) => {
   const user = emailIdentity?.user_id
     ? await usersCol().findOne({ _id: emailIdentity.user_id })
     : await usersCol().findOne({ username: normalizedUsername });
-  const valid = user ? await bcrypt.compare(password, user.password_hash) : false;
+  const valid = user?.password_hash ? await bcrypt.compare(password, user.password_hash) : false;
   if (!user || !valid || user.status === "disabled") {
     await recordLoginFail(normalizedUsername, ip);
     await writeAuthLog({
@@ -352,6 +352,7 @@ post("/change-password", requireAuth, async (req, res) => {
     return res.status(401).json({ error: "UNAUTHORIZED", message: "请先登录" });
   }
 
+  if (!user.password_hash) return res.status(409).json({ ok: false, message: "当前账号尚未设置密码，请先绑定邮箱并通过邮箱验证码设置密码" });
   const validOld = await bcrypt.compare(oldPassword, user.password_hash);
   if (!validOld) {
     await writeAuthLog({

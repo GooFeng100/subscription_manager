@@ -13,15 +13,15 @@
       <div v-if="!identities.email && emailEnabled && emailFormOpen" class="panel-fields">
         <label for="security-email">邮箱</label>
         <input id="security-email" v-model="email" type="email" autocomplete="email" placeholder="请输入邮箱" :disabled="sendingBindCode" />
-        <label for="security-password">当前密码</label>
-        <input id="security-password" v-model="password" type="password" autocomplete="current-password" placeholder="用于确认本人操作" :disabled="sendingBindCode" />
+        <label v-if="identities.hasPassword" for="security-password">当前密码</label>
+        <input v-if="identities.hasPassword" id="security-password" v-model="password" type="password" autocomplete="current-password" placeholder="用于确认本人操作" :disabled="sendingBindCode" />
         <p v-if="sameEmailBound" class="summary">该邮箱已绑定当前账号，无需重复绑定。</p>
         <TurnstileChallenge ref="turnstile" v-model="turnstileToken" action="email_bind" />
-        <button class="btn secondary" type="button" :disabled="busy || sendingBindCode || resendSeconds > 0 || !validEmail || !password || sameEmailBound" @click="sendBindCode">{{ sendingBindCode ? '发送中...' : resendSeconds > 0 ? `请 ${resendCountdown} 后重发` : '发送邮箱验证码' }}</button>
+        <button class="btn secondary" type="button" :disabled="busy || sendingBindCode || resendSeconds > 0 || !validEmail || (identities.hasPassword && !password) || sameEmailBound" @click="sendBindCode">{{ sendingBindCode ? '发送中...' : resendSeconds > 0 ? `请 ${resendCountdown} 后重发` : '发送邮箱验证码' }}</button>
         <p v-if="sendMessage" :role="sendError ? 'alert' : 'status'" class="feedback" :class="{ error: sendError }">{{ sendMessage }}</p>
         <label for="security-code">邮箱验证码</label>
         <input id="security-code" v-model="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 位验证码" />
-        <button class="btn primary" type="button" :disabled="busy || sendingBindCode || !/^\d{6}$/.test(code.trim()) || !validEmail || !password || sameEmailBound" @click="bindEmail">{{ busy ? '处理中...' : '确认绑定' }}</button>
+        <button class="btn primary" type="button" :disabled="busy || sendingBindCode || !/^\d{6}$/.test(code.trim()) || !validEmail || (identities.hasPassword && !password) || sameEmailBound" @click="bindEmail">{{ busy ? '处理中...' : '确认绑定' }}</button>
         <p v-if="bindMessage" :role="bindError ? 'alert' : 'status'" class="feedback" :class="{ error: bindError }">{{ bindMessage }}</p>
         <button class="btn secondary" type="button" :disabled="busy || sendingBindCode" @click="closeEmailForm">取消</button>
       </div>
@@ -40,18 +40,22 @@
       </div>
       <p class="summary">绑定状态：<strong>{{ identities.google ? '已绑定' : '尚未绑定' }}</strong></p>
       <p v-if="!googleEnabled && !identities.google" class="hint-box">Google 登录尚未配置，绑定功能暂不可用。</p>
-      <div v-if="googleEnabled || identities.google" class="panel-fields">
+      <p v-if="identities.google && !identities.hasPassword" class="hint-box">这是当前账号的登录方式。请先绑定邮箱并设置密码，再解除 Google 绑定。</p>
+      <div v-if="(googleEnabled || identities.google) && identities.hasPassword" class="panel-fields">
         <label for="security-google-password">当前密码</label>
         <input id="security-google-password" v-model="googlePassword" type="password" autocomplete="current-password" placeholder="用于确认本人操作" />
-        <button v-if="!identities.google && googleEnabled" class="btn primary" type="button" :disabled="busy || !googlePassword" @click="bindGoogle">绑定 Google 账号</button>
+        <button v-if="!identities.google && googleEnabled" class="btn primary google-bind" type="button" :disabled="busy || !googlePassword" @click="bindGoogle"><img :src="googleIcon" alt="" aria-hidden="true" />使用 Google 授权绑定</button>
         <button v-else-if="identities.google" class="btn secondary" type="button" :disabled="busy || !googlePassword" @click="unbindGoogle">解绑 Google 账号</button>
       </div>
     </section>
 
     <section class="panel" aria-labelledby="security-password-title">
       <h2 id="security-password-title">账号密码</h2>
-      <p class="summary">定期更新密码，修改后需要重新登录。</p>
-      <form class="panel-fields" @submit.prevent="changePassword">
+      <p v-if="!identities.hasPassword" class="summary">此账号通过 Google 创建，尚未设置本站密码。</p>
+      <RouterLink v-if="!identities.hasPassword && identities.email" class="btn secondary" to="/forgot-password">通过邮箱验证码设置密码</RouterLink>
+      <p v-else-if="!identities.hasPassword" class="hint-box">先绑定邮箱，再通过邮箱验证码设置密码。Google 登录不需要本站密码。</p>
+      <p v-else class="summary">定期更新密码，修改后需要重新登录。</p>
+      <form v-if="identities.hasPassword" class="panel-fields" @submit.prevent="changePassword">
         <label for="security-old-password">当前密码</label>
         <input id="security-old-password" v-model="oldPassword" name="oldPassword" type="password" autocomplete="current-password" placeholder="请输入当前密码" />
         <label for="security-new-password">新密码</label>
@@ -87,13 +91,15 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { RouterLink } from 'vue-router';
 import UserMobileLayout from '../components/user/UserMobileLayout.vue';
 import TurnstileChallenge from '../components/auth/TurnstileChallenge.vue';
 import { api } from '../lib/api';
 import { redirectToLogin } from '../lib/auth-navigation';
+import googleIcon from '../assets/icons/google.png';
 
 type SessionItem = { id: string; current: boolean; ip: string | null; userAgent: string | null; loginAt: number | null };
-const identities = ref<{ email: string | null; google: boolean }>({ email: null, google: false });
+const identities = ref<{ email: string | null; google: boolean; hasPassword: boolean }>({ email: null, google: false, hasPassword: true });
 const sessions = ref<SessionItem[]>([]);
 const googleEnabled = ref(false);
 const emailEnabled = ref(false);
@@ -134,7 +140,8 @@ const error = ref(false);
 
 async function load() {
   try {
-    identities.value = await api('/api/auth/identities');
+    const current = await api<{ email: string | null; google: boolean; hasPassword?: boolean }>('/api/auth/identities');
+    identities.value = { ...current, hasPassword: current.hasPassword !== false };
     identityReady.value = true;
     sessions.value = (await api<{ sessions: SessionItem[] }>('/api/auth/sessions')).sessions;
     const config = await api<{ googleEnabled?: boolean; emailEnabled?: boolean }>('/config');
@@ -191,7 +198,7 @@ function startBindCooldown(address: string) {
   }, 1000);
 }
 async function sendBindCode() {
-  if (busy.value || sendingBindCode.value || resendSeconds.value > 0 || !validEmail.value || !password.value || sameEmailBound.value) return;
+  if (busy.value || sendingBindCode.value || resendSeconds.value > 0 || !validEmail.value || (identities.value.hasPassword && !password.value) || sameEmailBound.value) return;
   const address = normalizedEmail.value;
   sendingBindCode.value = true;
   sendMessage.value = '正在发送验证码...';
@@ -199,7 +206,7 @@ async function sendBindCode() {
   try {
     const result = await api<{ ok?: boolean; message?: string }>('/api/auth/email/bind-code', {
       method: 'POST',
-      body: JSON.stringify({ email: address, password: password.value, turnstileToken: turnstileToken.value })
+      body: JSON.stringify({ email: address, ...(identities.value.hasPassword ? { password: password.value } : {}), turnstileToken: turnstileToken.value })
     });
     if (result.ok === false) throw new Error(result.message || '发送失败，请稍后再试');
     startBindCooldown(address);
@@ -213,12 +220,12 @@ async function sendBindCode() {
   }
 }
 async function bindEmail() {
-  if (busy.value || sendingBindCode.value || !validEmail.value || !/^\d{6}$/.test(code.value.trim()) || !password.value || sameEmailBound.value) return;
+  if (busy.value || sendingBindCode.value || !validEmail.value || !/^\d{6}$/.test(code.value.trim()) || (identities.value.hasPassword && !password.value) || sameEmailBound.value) return;
   busy.value = true;
   bindMessage.value = '正在验证邮箱...';
   bindError.value = false;
   try {
-    const result = await api<{ email: string }>('/api/auth/email/bind', { method: 'POST', body: JSON.stringify({ email: normalizedEmail.value, code: code.value.trim(), password: password.value }) });
+    const result = await api<{ email: string }>('/api/auth/email/bind', { method: 'POST', body: JSON.stringify({ email: normalizedEmail.value, code: code.value.trim(), ...(identities.value.hasPassword ? { password: password.value } : {}) }) });
     identities.value = { ...identities.value, email: result.email };
     closeEmailForm();
     emailNotice.value = '邮箱已验证并绑定';
@@ -333,6 +340,8 @@ onBeforeUnmount(() => { if (cooldownTimer !== undefined) window.clearInterval(co
 .panel-fields label { color: #364a70; font-size: 13px; }
 .panel-fields input { width: 100%; min-height: 42px; box-sizing: border-box; padding: 9px 11px; border: 1px solid #c8d4ea; border-radius: 10px; background: #fff; color: #142c52; }
 .panel-fields input:focus-visible { outline: 2px solid #2c63de; outline-offset: 1px; }
+.google-bind { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.google-bind img { width: 20px; height: 20px; object-fit: contain; }
 .btn { min-height: 42px; padding: 9px 12px; border: 1px solid #2c63de; border-radius: 10px; font-weight: 700; cursor: pointer; }
 .btn.primary { color: #fff; background: #2c63de; }
 .btn.secondary { color: #1d4ed8; background: #eff6ff; }

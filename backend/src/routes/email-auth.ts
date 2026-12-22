@@ -76,15 +76,21 @@ post("/email/login", async (req, res) => {
 });
 
 get("/identities", requireUser, async (req, res) => {
+  const user = await usersCol().findOne({ _id: new ObjectId(req.session.userId) });
   const identities = await userIdentitiesCol().find({ user_id: new ObjectId(req.session.userId), status: "active" }).toArray();
-  return res.json({ email: identities.find((item) => item.provider === "email")?.provider_subject ?? null, google: identities.some((item) => item.provider === "google") });
+  return res.json({ email: identities.find((item) => item.provider === "email")?.provider_subject ?? null, google: identities.some((item) => item.provider === "google"), hasPassword: Boolean(user?.password_hash) });
 });
 
 post("/email/bind-code", requireUser, async (req, res) => {
-  const parsed = emailSchema.extend({ password: passwordSchema }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ message: "请输入邮箱及当前密码" });
+  const parsed = emailSchema.extend({ password: passwordSchema.optional() }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "请输入正确的邮箱和当前密码" });
   const user = await usersCol().findOne({ _id: new ObjectId(req.session.userId) });
-  if (!user || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
+  if (!user) return res.status(404).json({ message: "账号不存在" });
+  if (user.password_hash) {
+    if (!parsed.data.password || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
+  } else if (!await userIdentitiesCol().findOne({ user_id: user._id, provider: "google", status: "active" })) {
+    return res.status(403).json({ message: "请先使用 Google 登录" });
+  }
   const email = normalizeEmail(parsed.data.email);
   const owned = await userIdentitiesCol().findOne({ provider: "email", provider_subject: email });
   if (owned) return res.status(409).json({ message: "该邮箱已绑定账号" });
@@ -96,11 +102,16 @@ post("/email/bind-code", requireUser, async (req, res) => {
 });
 
 post("/email/bind", requireUser, async (req, res) => {
-  const parsed = codeSchema.extend({ password: passwordSchema }).safeParse(req.body);
+  const parsed = codeSchema.extend({ password: passwordSchema.optional() }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "请求格式不正确" });
   const userId = new ObjectId(req.session.userId);
   const user = await usersCol().findOne({ _id: userId });
-  if (!user || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
+  if (!user) return res.status(404).json({ message: "账号不存在" });
+  if (user.password_hash) {
+    if (!parsed.data.password || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
+  } else if (!await userIdentitiesCol().findOne({ user_id: userId, provider: "google", status: "active" })) {
+    return res.status(403).json({ message: "请先使用 Google 登录" });
+  }
   const email = normalizeEmail(parsed.data.email);
   if (!await consumeEmailCode("bind", email, parsed.data.code)) return res.status(400).json({ message: "验证码无效或已过期" });
   const now = new Date();

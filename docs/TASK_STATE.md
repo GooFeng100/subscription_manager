@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 Google 授权直接登录与已有账号绑定
+
+- 当前目标与完成状态：按用户新决定，首次 Google 授权不再要求填写用户名或密码，直接创建账号并登录；登录页保留 Google 入口，注册页不增加入口，已有账号在账户安全页输入当前密码后可授权绑定。代码、本地构建、隔离接口及浏览器验证完成，本地 app/web 已更新；真实 Google 登录尚未启用，等待 Web OAuth 凭据和合法回调地址。公网服务器未推送。
+- 文件变更与关键命令：`backend/src/routes/google-auth.ts` 移除 `/google/setup` 二次注册，首次回调自动生成不冲突的本站用户名、创建 `password_hash:null` 的业务用户和 Google 身份，并建立会话；保留旧用户显式绑定、同邮箱不自动合并。`backend/src/lib/db.ts`、`backend/src/routes/auth.ts`、`backend/src/routes/email-auth.ts` 允许 Google-only 用户无本站密码，拒绝其密码登录/解绑唯一 Google 登录方式，支持通过邮箱验证码绑定及之后设置密码。`frontend/src/pages/AccountSecurityPage.vue` 显示无密码状态、隐藏不适用密码表单、提供绑定邮箱后设置密码入口，并给已有用户的 Google 授权绑定按钮加图标；`frontend/src/router/index.ts` 允许已登录用户进入找回密码页；删除 `GoogleSetupPage.vue`。新增 `backend/test/google-provider-mock.mjs`、`google-direct-login.mjs`，更新认证和可行性文档。所有命令均在本地项目目录 `/srv/projects/subscription-manager` 执行：`docker compose -f compose.yaml build app web`、`docker compose -f compose.yaml build web`、隔离 Google OAuth 与原认证接口测试、`docker compose -f compose.yaml up -d --no-deps app web`、Playwright 新旧界面回归、`curl /health`、`curl /config`、`docker compose ps`、`git diff --check`。
+- Docker/容器状态：本地 app、web、subconverter 均运行，`/health` HTTP 200，Mongo 和 Redis connected；隔离测试容器已停止。真实用户数据库未因测试被写入；公网服务器未触碰。
+- API/界面状态：隔离 Google 测试用临时签名密钥模拟 Google 颁发的 ID Token，验证首次授权直接注册登录、再次授权复用原用户、自动用户名、初始无密码、已有账号显式 Google 绑定、同邮箱旧账号不自动合并、Google-only 邮箱验证码绑定、后台只显示已验证码绑定的邮箱、设置密码后密码登录；原邮箱/密码认证回归通过。浏览器 390px 模拟验证 Google-only 安全页无不可用密码输入、可发绑定验证码及进入设置密码页，登录页有 Google 入口、注册页无 Google 入口；旧邮箱绑定/解绑和改密界面回归通过。当前真实 `/config` 的 `googleEnabled:false`，真实 Google 授权尚未验收。
+- 下一步与阻点：用户需选择本地真实授权的访问地址，并自行在 Google Cloud 创建 Web OAuth 客户端，将回调地址精确登记，再把 Client ID/Secret 写入本项目 `.env`（不要在聊天中发送 Secret）。当前 `.env` 的局域网 HTTP IP 不能作为 Google Web OAuth 回调；可使用同机 `localhost` 或指向本地服务的 HTTPS 域名。完成后再重建本地 app 并做真实 Google 授权验收。回滚到不支持空密码字段的旧代码前，须保留 Google 登录能力或让 Google-only 账号先设置密码。
+
 ## 2026-12-23 管理员邮箱改为只读
 
 - 当前目标与完成状态：按用户纠正，管理员编辑用户弹窗的邮箱已改为灰色只读；管理员新增用户不再填写邮箱。后台接口拒绝管理员提交邮箱字段，邮箱只能由用户通过账户安全页的验证码流程绑定。本地代码、构建、测试和更新均已完成，未推送公网。

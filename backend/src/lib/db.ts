@@ -6,7 +6,7 @@ export type UserStatus = "inactive" | "active" | "grace" | "expired" | "disabled
 export type UserDoc = {
   _id?: ObjectId;
   username: string;
-  password_hash: string;
+  password_hash: string | null;
   contact?: string | null;
   note?: string | null;
   sub_token: string | null;

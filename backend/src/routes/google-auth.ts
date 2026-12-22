@@ -1,5 +1,6 @@
 import { Router } from "express";
 import type { RequestHandler } from "express";
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -19,8 +20,6 @@ const router = Router();
 const post = (path: string, ...handlers: RequestHandler[]) => router.post(path, ...handlers.map(safeHandler));
 const get = (path: string, ...handlers: RequestHandler[]) => router.get(path, ...handlers.map(safeHandler));
 const STATE_COOKIE = "sm_google_state";
-const ONBOARD_COOKIE = "sm_google_onboard";
-const usernameSchema = z.string().min(8).max(64).regex(/^[A-Za-z][A-Za-z0-9]*$/);
 const passwordSchema = z.string().min(8).max(128);
 
 function cookieOptions(maxAge: number, path: string) {
@@ -31,7 +30,10 @@ function cookieValue(header: string | undefined, name: string) {
   return match?.slice(name.length + 1);
 }
 function stateKey(value: string) { return `sm:google:state:${value}`; }
-function onboardKey(value: string) { return `sm:google:onboard:${value}`; }
+function generatedUsername(email: string) {
+  const prefix = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "").slice(0, 18).toLowerCase();
+  return `google${prefix}${crypto.randomBytes(5).toString("hex")}`;
+}
 
 async function begin(req: import("express").Request, res: import("express").Response, mode: "login" | "bind") {
   if (!googleConfigured()) return res.status(503).json({ message: "Google 登录尚未配置" });
@@ -50,7 +52,7 @@ post("/google/bind/start", requireUser, async (req, res) => {
   const parsed = z.object({ password: passwordSchema }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: "请输入当前密码" });
   const user = await usersCol().findOne({ _id: new ObjectId(req.session.userId) });
-  if (!user || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
+  if (!user?.password_hash || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
   return begin(req, res, "bind");
 });
 
@@ -88,61 +90,48 @@ get("/google/callback", async (req, res) => {
     }
     const settings = await getRuntimeSettings();
     if (!settings.registration_enabled) return res.redirect("/login?error=registration_disabled");
-    const ticket = randomUrlToken();
-    await redis.set(onboardKey(ticket), JSON.stringify({ sub: claims.sub, email }), "EX", 600);
-    res.cookie(ONBOARD_COOKIE, ticket, cookieOptions(600000, "/api/auth/google/complete"));
-    return res.redirect("/google/setup");
+    if (!await checkRegisterIpLimit(req.ip || "unknown")) return res.redirect("/login?error=registration_limited");
+    const now = new Date();
+    let pendingId: ObjectId | null = null;
+    let insertedUserId: ObjectId | null = null;
+    let linked = false;
+    try {
+      const pending = await userIdentitiesCol().insertOne({ provider: "google", provider_subject: claims.sub, status: "pending", verified_at: now, created_at: now, updated_at: now });
+      pendingId = pending.insertedId;
+      const group = await getDefaultNodeGroup();
+      let created: { insertedId: ObjectId } | null = null;
+      for (let attempt = 0; attempt < 3 && !created; attempt += 1) {
+        const username = generatedUsername(email);
+        if (username === env.ADMIN_USERNAME || await adminsCol().findOne({ username })) continue;
+        try {
+          created = await usersCol().insertOne({ username, password_hash: null, sub_token: null, node_group_id: group._id, status: "inactive", expire_at: null, disable_after: null, created_at: now, updated_at: now, last_login_at: null });
+        } catch (error) {
+          if (!(error instanceof Error && error.message.includes("E11000"))) throw error;
+        }
+      }
+      if (!created) throw new Error("Unable to allocate Google username");
+      insertedUserId = created.insertedId;
+      const linkResult = await userIdentitiesCol().updateOne({ _id: pendingId, status: "pending" }, { $set: { user_id: created.insertedId, status: "active", updated_at: new Date() } });
+      if (linkResult.matchedCount !== 1) throw new Error("Identity reservation disappeared");
+      linked = true;
+      await recordRegisterIp(req.ip || "unknown");
+      const user = await usersCol().findOne({ _id: created.insertedId });
+      if (!user) throw new Error("Google account missing after creation");
+      await startAuthSession(req, "user", user as typeof user & { _id: ObjectId });
+      return res.redirect("/dashboard");
+    } catch (error) {
+      if (!linked) {
+        try {
+          if (insertedUserId) await usersCol().deleteOne({ _id: insertedUserId });
+          if (pendingId) await userIdentitiesCol().deleteOne({ _id: pendingId, status: "pending" });
+        } catch (compensationError) { console.error("Google registration compensation failed:", compensationError); }
+      }
+      console.error("Google automatic registration failed:", error);
+      return res.redirect("/login?error=google_failed");
+    }
   } catch (error) {
     console.error("Google OAuth callback failed:", error);
     return res.redirect("/login?error=google_failed");
-  }
-});
-
-post("/google/complete", async (req, res) => {
-  const parsed = z.object({ username: usernameSchema, password: passwordSchema }).safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ message: "用户名或密码格式不正确" });
-  const ticket = cookieValue(req.get("cookie"), ONBOARD_COOKIE);
-  if (!ticket) return res.status(401).json({ message: "Google 验证已过期，请重新开始" });
-  const raw = await redis.getdel(onboardKey(ticket));
-  res.clearCookie(ONBOARD_COOKIE, cookieOptions(0, "/api/auth/google/complete"));
-  if (!raw) return res.status(401).json({ message: "Google 验证已过期，请重新开始" });
-  const { sub, email } = JSON.parse(raw) as { sub: string; email: string };
-  const settings = await getRuntimeSettings();
-  if (!settings.registration_enabled) return res.status(403).json({ message: "Registration is disabled" });
-  if (!await checkRegisterIpLimit(req.ip || "unknown")) return res.status(429).json({ message: "注册过于频繁，请稍后再试" });
-  if (parsed.data.username === env.ADMIN_USERNAME || await adminsCol().findOne({ username: parsed.data.username }) || await usersCol().findOne({ username: parsed.data.username })) {
-    return res.status(409).json({ message: "用户名已存在，请重新使用 Google 登录" });
-  }
-  if (await userIdentitiesCol().findOne({ provider: "google", provider_subject: sub }) || await userIdentitiesCol().findOne({ provider: "email", provider_subject: email })) {
-    return res.status(409).json({ message: "该 Google 账号或邮箱已被使用" });
-  }
-  const now = new Date();
-  let pendingId: ObjectId | null = null;
-  let insertedUserId: ObjectId | null = null;
-  let linked = false;
-  try {
-    const pending = await userIdentitiesCol().insertOne({ provider: "google", provider_subject: sub, status: "pending", verified_at: now, created_at: now, updated_at: now });
-    pendingId = pending.insertedId;
-    const group = await getDefaultNodeGroup();
-    const password_hash = await bcrypt.hash(parsed.data.password, 12);
-    const created = await usersCol().insertOne({ username: parsed.data.username, password_hash, sub_token: null, node_group_id: group._id, status: "inactive", expire_at: null, disable_after: null, created_at: now, updated_at: now, last_login_at: null });
-    insertedUserId = created.insertedId;
-    const linkResult = await userIdentitiesCol().updateOne({ _id: pendingId, status: "pending" }, { $set: { user_id: created.insertedId, status: "active", updated_at: new Date() } });
-    if (linkResult.matchedCount !== 1) throw new Error("Identity reservation disappeared");
-    linked = true;
-    await recordRegisterIp(req.ip || "unknown");
-    const user = await usersCol().findOne({ _id: created.insertedId });
-    if (user) await startAuthSession(req, "user", user as typeof user & { _id: ObjectId });
-    return res.json({ ok: true, dashboard: "/dashboard", userType: "user" });
-  } catch (error) {
-    if (!linked) {
-      try {
-        if (insertedUserId) await usersCol().deleteOne({ _id: insertedUserId });
-        if (pendingId) await userIdentitiesCol().deleteOne({ _id: pendingId, status: "pending" });
-      } catch (compensationError) { console.error("Google registration compensation failed:", compensationError); }
-    }
-    console.error("Google onboarding failed:", error);
-    return res.status(500).json({ message: linked ? "账号已创建，请使用用户名和密码登录" : "注册失败，请重新使用 Google 登录" });
   }
 });
 
@@ -151,7 +140,8 @@ post("/google/unbind", requireUser, async (req, res) => {
   if (!parsed.success) return res.status(400).json({ message: "请输入当前密码" });
   const userId = new ObjectId(req.session.userId);
   const user = await usersCol().findOne({ _id: userId });
-  if (!user || !await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
+  if (!user?.password_hash) return res.status(409).json({ message: "请先设置密码，再解除 Google 绑定" });
+  if (!await bcrypt.compare(parsed.data.password, user.password_hash)) return res.status(403).json({ message: "当前密码不正确" });
   await userIdentitiesCol().deleteOne({ user_id: userId, provider: "google", status: "active" });
   return res.json({ ok: true });
 });

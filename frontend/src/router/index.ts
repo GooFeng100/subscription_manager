@@ -2,7 +2,6 @@ import { createRouter, createWebHistory } from "vue-router";
 import RegisterPage from "../pages/RegisterPage.vue";
 import LoginPage from "../pages/LoginPage.vue";
 import ForgotPasswordPage from "../pages/ForgotPasswordPage.vue";
-import GoogleSetupPage from "../pages/GoogleSetupPage.vue";
 import AccountSecurityPage from "../pages/AccountSecurityPage.vue";
 import DashboardPage from "../pages/DashboardPage.vue";
 import RedeemPage from "../pages/RedeemPage.vue";
@@ -26,7 +25,6 @@ export const router = createRouter({
     { path: "/register", component: RegisterPage },
     { path: "/login", component: LoginPage },
     { path: "/forgot-password", component: ForgotPasswordPage },
-    { path: "/google/setup", component: GoogleSetupPage },
     { path: "/dashboard", component: DashboardPage },
     { path: "/account/security", component: AccountSecurityPage },
     { path: "/redeem", component: RedeemPage },
@@ -44,7 +42,7 @@ export const router = createRouter({
   ]
 });
 
-const publicPaths = new Set(["/login", "/register", "/forgot-password", "/google/setup", "/help"]);
+const publicPaths = new Set(["/login", "/register", "/help"]);
 type Me = {
   userType?: "admin" | "user";
   dashboard?: string;
@@ -66,6 +64,8 @@ router.beforeEach(async (to) => {
   if (to.path === "/") {
     return { path: "/login" };
   }
+
+  if (to.path === "/forgot-password") return true;
 
   if (publicPaths.has(to.path)) {
     const cached = takeBootMeCache();

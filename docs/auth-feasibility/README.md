@@ -36,4 +36,4 @@
 
 **优先待核验**：真实历史用户/索引分布、Mongo 版本与事务拓扑、实际部署镜像与当前源码一致性、公开 HTTPS/Cookie/Caddy 代理、邮件送达与 Google 可用性。详情见各报告的待验证项。
 
-**已确认的产品决策**：新 Google 用户在开户流程设置真实密码，作为 Google 不可用或回滚后的登录方式。当前 `users.password_hash:string` 因此可继续满足。见 [03](03-database-mapping.md)、[07](07-migration-and-rollback.md)。
+**后续产品决策（2026-12-23）**：用户改为要求 Google 首次授权直接注册并登录，无须输入用户名或密码。现有实现自动生成用户名，`users.password_hash` 对这类账号为 `null`；旧用户密码不变。邮箱仍须用户通过验证码绑定，之后可凭邮箱验证码设置密码。以下报告中先前要求“Google 注册时设置密码”的规划以此决定为准进行调整；当前实现细节见 [认证模块说明](../auth-module/README.md)。
