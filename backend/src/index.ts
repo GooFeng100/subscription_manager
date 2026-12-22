@@ -4,6 +4,8 @@ import { env } from "./config/env.js";
 import { connectDb, ensureIndexes, getDb } from "./lib/db.js";
 import { redis } from "./lib/redis.js";
 import authRouter from "./routes/auth.js";
+import emailAuthRouter from "./routes/email-auth.js";
+import googleAuthRouter from "./routes/google-auth.js";
 import stage2Router from "./routes/stage2.js";
 import stage3Router from "./routes/stage3.js";
 import stage4Router from "./routes/stage4.js";
@@ -18,6 +20,9 @@ import { ensureDefaultNodeGroup } from "./services/node-groups.js";
 import { startActivationCodeExpiryJob } from "./services/activation-code-expiry.js";
 import { recoverSubscriptionCaches } from "./lib/subscription-template-cache.js";
 import { getCurrentSubVersion } from "./services/subscription-version.js";
+import { authSessionStore } from "./lib/session-store.js";
+import { googleConfigured } from "./services/google-oidc.js";
+import { turnstileConfigured } from "./services/turnstile.js";
 
 async function bootstrap() {
   await connectDb();
@@ -29,11 +34,20 @@ async function bootstrap() {
   const app = express();
   app.set("trust proxy", 1);
   app.use(express.json());
+  app.use((req, res, next) => {
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) return next();
+    const origin = req.get("origin");
+    const allowed = new Set([new URL(env.APP_BASE_URL).origin, ...(env.AUTH_ALLOWED_ORIGINS || "").split(",").map((item) => item.trim()).filter(Boolean)]);
+    if (origin && !allowed.has(origin)) return res.status(403).json({ message: "Invalid request origin" });
+    if (req.get("sec-fetch-site") === "cross-site") return res.status(403).json({ message: "Cross-site request denied" });
+    return next();
+  });
 
   app.use(
     session({
       name: env.SESSION_COOKIE_NAME,
       secret: env.SESSION_SECRET,
+      store: authSessionStore,
       resave: false,
       saveUninitialized: false,
       cookie: {
@@ -80,11 +94,16 @@ async function bootstrap() {
     const settings = await getRuntimeSettings();
     res.json({
       appBaseUrl: settings.site_domain || env.APP_BASE_URL,
-      nodeEnv: env.NODE_ENV
+      nodeEnv: env.NODE_ENV,
+      googleEnabled: googleConfigured(),
+      turnstileEnabled: turnstileConfigured(),
+      turnstileSiteKey: turnstileConfigured() ? env.TURNSTILE_SITE_KEY : undefined
     });
   });
 
   app.use("/api/auth", authRouter);
+  app.use("/api/auth", emailAuthRouter);
+  app.use("/api/auth", googleAuthRouter);
   app.use("/api", stage2Router);
   app.use("/api", stage3Router);
   app.use("/api", stage6Router);
@@ -92,6 +111,13 @@ async function bootstrap() {
   app.use("/api", nodePoolFilterRouter);
   app.use("/api", nodeGroupsRouter);
   app.use("/", stage4Router);
+
+  app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    void _next;
+    console.error("Request failed:", error);
+    if (res.headersSent) return;
+    res.status(500).json({ message: "服务暂时不可用，请稍后重试" });
+  });
 
   app.listen(env.PORT, "0.0.0.0", () => {
     console.log(`subscription-manager-backend listening on ${env.PORT}`);

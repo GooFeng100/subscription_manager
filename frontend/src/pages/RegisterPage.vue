@@ -10,6 +10,12 @@
         autocomplete="username"
         :icon-src="usernameIcon"
       />
+      <FormField v-model="email" label="邮箱" id="register-email" name="email" type="email" placeholder="用于验证和找回密码" autocomplete="email" />
+      <div class="code-row">
+        <FormField v-model="code" label="邮箱验证码" id="register-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" />
+        <button type="button" :disabled="sending || !email" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
+      </div>
+      <TurnstileChallenge ref="turnstile" v-model="turnstileToken" action="email_register" />
       <FormField
         v-model="password"
         label="密码"
@@ -32,7 +38,7 @@
       />
       <LoadingButton
         :loading="loading"
-        :disabled="!username || !password || !confirmPassword || password !== confirmPassword"
+        :disabled="!username || !email || !code || !password || !confirmPassword || password !== confirmPassword"
         loading-text="注册中..."
         @click="submit"
       >
@@ -51,6 +57,7 @@ import { RouterLink, useRouter } from 'vue-router';
 import AuthLayout from '../components/auth/AuthLayout.vue';
 import FormField from '../components/ui/FormField.vue';
 import LoadingButton from '../components/ui/LoadingButton.vue';
+import TurnstileChallenge from '../components/auth/TurnstileChallenge.vue';
 import { api } from '../lib/api';
 import { postAuthJson } from '../lib/auth-request';
 import { getHomePath } from '../lib/auth-navigation';
@@ -66,9 +73,14 @@ type Session = {
 
 const router = useRouter();
 const username = ref('');
+const email = ref('');
+const code = ref('');
 const password = ref('');
 const confirmPassword = ref('');
 const loading = ref(false);
+const sending = ref(false);
+const turnstileToken = ref('');
+const turnstile = ref<{ reset: () => void } | null>(null);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
 
@@ -78,7 +90,7 @@ function clearMessage() {
   msgType.value = '';
 }
 
-watch([username, password, confirmPassword], () => {
+watch([username, email, code, password, confirmPassword], () => {
   if (msgType.value === 'err') {
     clearMessage();
   }
@@ -93,6 +105,16 @@ async function redirectIfAuthenticated() {
   } catch {
     // No active session, stay on the register page.
   }
+}
+
+async function sendCode() {
+  if (sending.value || !email.value) return;
+  sending.value = true;
+  const result = await postAuthJson('register', '/api/auth/email/register-code', { email: email.value.trim(), turnstileToken: turnstileToken.value });
+  turnstile.value?.reset();
+  msg.value = result.ok ? '验证码已发送，请检查邮箱' : result.message;
+  msgType.value = result.ok ? 'ok' : 'err';
+  sending.value = false;
 }
 
 async function submit() {
@@ -120,7 +142,9 @@ async function submit() {
 
   const result = await postAuthJson('register', '/api/auth/register', {
     username: username.value.trim(),
-    password: password.value
+    password: password.value,
+    email: email.value.trim(),
+    code: code.value.trim()
   });
   if (!result.ok) {
     msg.value = result.message;
@@ -145,6 +169,9 @@ onMounted(() => {
   display: grid;
   gap: 12px;
 }
+.code-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
+.code-row button { min-height: 42px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; }
+.code-row button:disabled { opacity: .5; cursor: not-allowed; }
 
 .divider {
   border: 0;

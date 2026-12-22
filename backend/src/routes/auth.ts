@@ -1,9 +1,10 @@
 import { Router } from "express";
+import type { RequestHandler } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { ObjectId } from "mongodb";
 import { env } from "../config/env.js";
-import { adminsCol, usersCol } from "../lib/db.js";
+import { adminsCol, usersCol, userIdentitiesCol } from "../lib/db.js";
 import { generateSubToken } from "../lib/utils.js";
 import { clearLoginFail, isLoginLocked, recordLoginFail } from "../services/login-guard.js";
 import { checkRegisterIpLimit, recordRegisterIp } from "../services/register-guard.js";
@@ -15,8 +16,15 @@ import { getRuntimeSettings } from "../lib/runtime-settings.js";
 import { syncUserLifecycle } from "../services/user-lifecycle.js";
 import { getCurrentSubVersion } from "../services/subscription-version.js";
 import { getDefaultNodeGroup } from "../services/node-groups.js";
+import { normalizeEmail, consumeEmailCode } from "../services/email-code.js";
+import { startAuthSession } from "../services/session-auth.js";
+import { listUserSessions, publicSessionId, revokeUserSession } from "../lib/session-store.js";
+import { safeHandler } from "../lib/async-route.js";
 
 const router = Router();
+const post = (path: string, ...handlers: RequestHandler[]) => router.post(path, ...handlers.map(safeHandler));
+const get = (path: string, ...handlers: RequestHandler[]) => router.get(path, ...handlers.map(safeHandler));
+const del = (path: string, ...handlers: RequestHandler[]) => router.delete(path, ...handlers.map(safeHandler));
 
 const usernameSchema = z
   .string()
@@ -26,7 +34,9 @@ const usernameSchema = z
 
 const userAuthSchema = z.object({
   username: usernameSchema,
-  password: z.string().min(8).max(128)
+  password: z.string().min(8).max(128),
+  email: z.string().email().max(254),
+  code: z.string().regex(/^\d{6}$/)
 });
 const loginSchema = z.object({
   username: z.string().trim().min(1).max(64),
@@ -69,7 +79,7 @@ function isReservedAdminUsername(username: string) {
   return username.trim() === String(env.ADMIN_USERNAME || "").trim();
 }
 
-router.post("/register", async (req, res) => {
+post("/register", async (req, res) => {
   const settings = await getRuntimeSettings();
   if (!settings.registration_enabled) {
     return res.status(403).json({ message: "Registration is disabled" });
@@ -78,7 +88,8 @@ router.post("/register", async (req, res) => {
   if (!parsed.success) {
     return res.status(400).json({ message: "Invalid request payload" });
   }
-  const { username, password } = parsed.data;
+  const { username, password, code } = parsed.data;
+  const email = normalizeEmail(parsed.data.email);
   const ip = clientIp(req.ip);
   const ua = userAgent(req.get("user-agent"));
   const ipAllowed = await checkRegisterIpLimit(ip);
@@ -121,21 +132,49 @@ router.post("/register", async (req, res) => {
     return res.status(409).json({ message: "Username already exists" });
   }
 
+  if (await userIdentitiesCol().findOne({ provider: "email", provider_subject: email })) {
+    return res.status(409).json({ message: "Email already in use" });
+  }
+  if (!await consumeEmailCode("register", email, code)) {
+    return res.status(400).json({ message: "验证码无效或已过期" });
+  }
+
   const now = new Date();
   const password_hash = await bcrypt.hash(password, 12);
   const defaultGroup = await getDefaultNodeGroup();
-  await usersCol().insertOne({
-    username: trimmedUsername,
-    password_hash,
-    sub_token: null,
-    node_group_id: defaultGroup._id,
-    status: "inactive",
-    expire_at: null,
-    disable_after: null,
-    created_at: now,
-    updated_at: now,
-    last_login_at: null
-  });
+  let reservation: ObjectId;
+  try {
+    const result = await userIdentitiesCol().insertOne({
+      provider: "email", provider_subject: email, status: "pending",
+      verified_at: now, created_at: now, updated_at: now
+    });
+    reservation = result.insertedId;
+  } catch {
+    return res.status(409).json({ message: "Email already in use" });
+  }
+  let insertedUserId: ObjectId | null = null;
+  try {
+    const inserted = await usersCol().insertOne({
+      username: trimmedUsername, password_hash, sub_token: null,
+      node_group_id: defaultGroup._id, status: "inactive", expire_at: null,
+      disable_after: null, created_at: now, updated_at: now, last_login_at: null
+    });
+    insertedUserId = inserted.insertedId;
+    const linked = await userIdentitiesCol().updateOne(
+      { _id: reservation, status: "pending" },
+      { $set: { user_id: inserted.insertedId, status: "active", updated_at: new Date() } }
+    );
+    if (linked.matchedCount !== 1) throw new Error("Identity reservation disappeared");
+  } catch (error) {
+    // Keep the reservation if compensation fails, so the verified email cannot be claimed again.
+    try {
+      if (insertedUserId) await usersCol().deleteOne({ _id: insertedUserId });
+      await userIdentitiesCol().deleteOne({ _id: reservation, status: "pending" });
+    } catch (compensationError) { console.error("Registration compensation failed:", compensationError); }
+    if (error instanceof Error && error.message.includes("E11000")) return res.status(409).json({ message: "Username already exists" });
+    console.error("Registration failed:", error);
+    return res.status(500).json({ message: "Registration failed, try later" });
+  }
   await recordRegisterIp(ip);
   await writeAuthLog({
     username: trimmedUsername,
@@ -149,7 +188,7 @@ router.post("/register", async (req, res) => {
   return res.status(201).json({ message: "registered" });
 });
 
-router.post("/login", async (req, res) => {
+post("/login", async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.json({ ok: false, message: "请输入正确的用户名和密码" });
@@ -199,9 +238,7 @@ router.post("/login", async (req, res) => {
       { $set: { last_login_at: new Date(), updated_at: new Date() } }
     );
 
-    req.session.userId = String(admin._id);
-    req.session.userType = "admin";
-    req.session.username = admin.username;
+    await startAuthSession(req, "admin", admin as typeof admin & { _id: ObjectId });
     await writeAuthLog({
       userId: String(admin._id),
       username: admin.username,
@@ -214,7 +251,12 @@ router.post("/login", async (req, res) => {
     return res.json({ message: "登录成功", dashboard: "/admin/users", userType: "admin" });
   }
 
-  const user = await usersCol().findOne({ username: normalizedUsername });
+  const emailIdentity = normalizedUsername.includes("@")
+    ? await userIdentitiesCol().findOne({ provider: "email", provider_subject: normalizeEmail(normalizedUsername), status: "active" })
+    : null;
+  const user = emailIdentity?.user_id
+    ? await usersCol().findOne({ _id: emailIdentity.user_id })
+    : await usersCol().findOne({ username: normalizedUsername });
   const valid = user ? await bcrypt.compare(password, user.password_hash) : false;
   if (!user || !valid || user.status === "disabled") {
     await recordLoginFail(normalizedUsername, ip);
@@ -236,9 +278,7 @@ router.post("/login", async (req, res) => {
     { $set: { last_login_at: new Date(), updated_at: new Date() } }
   );
 
-  req.session.userId = String(user._id);
-  req.session.userType = "user";
-  req.session.username = user.username;
+  await startAuthSession(req, "user", user as UserDoc & { _id: ObjectId });
   await writeAuthLog({
     userId: String(user._id),
     username: user.username,
@@ -251,7 +291,7 @@ router.post("/login", async (req, res) => {
   return res.json({ message: "登录成功", status: user.status, dashboard: "/dashboard", userType: "user" });
 });
 
-router.post("/change-password", requireAuth, async (req, res) => {
+post("/change-password", requireAuth, async (req, res) => {
   const parsed = changePasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ ok: false, message: changePasswordPayloadMessage() });
@@ -294,7 +334,8 @@ router.post("/change-password", requireAuth, async (req, res) => {
       success: true,
       message: "password updated"
     });
-    req.session.destroy(() => undefined);
+    const sessions = await listUserSessions("admin", String(admin._id));
+    for (const item of sessions) await revokeUserSession("admin", String(admin._id), item.id);
     return res.json({ ok: true, message: "密码已修改，请重新登录" });
   }
 
@@ -331,11 +372,12 @@ router.post("/change-password", requireAuth, async (req, res) => {
     success: true,
     message: "password updated"
   });
-  req.session.destroy(() => undefined);
+  const sessions = await listUserSessions("user", String(user._id));
+  for (const item of sessions) await revokeUserSession("user", String(user._id), item.id);
   return res.json({ ok: true, message: "密码已修改，请重新登录" });
 });
 
-router.post("/logout", async (req, res) => {
+post("/logout", async (req, res) => {
   const ip = clientIp(req.ip);
   const ua = userAgent(req.get("user-agent"));
   if (req.session.username) {
@@ -349,11 +391,11 @@ router.post("/logout", async (req, res) => {
       message: "ok"
     });
   }
-  req.session.destroy(() => undefined);
+  await new Promise<void>((resolve, reject) => req.session.destroy((error) => error ? reject(error) : resolve()));
   res.json({ message: "ok" });
 });
 
-router.get("/me", requireAuth, async (req, res) => {
+get("/me", requireAuth, async (req, res) => {
   if (req.session.userType === "admin") {
     return res.json({
       userType: "admin",
@@ -363,18 +405,21 @@ router.get("/me", requireAuth, async (req, res) => {
   }
 
   const user = await usersCol().findOne({ _id: new ObjectId(req.session.userId) });
-  if (!user) {
+  if (!user || user.status === "disabled") {
     return res.status(401).json({ error: "UNAUTHORIZED", message: "请先登录" });
   }
   return res.json(await buildUserSessionView(user as UserDoc & { _id: ObjectId }));
 });
 
-router.get("/session", async (req, res) => {
+get("/session", async (req, res) => {
   if (!req.session?.userId || !req.session?.userType || !req.session?.username) {
     return res.json({ authenticated: false });
   }
 
   if (req.session.userType === "admin") {
+    const admin = ObjectId.isValid(req.session.userId)
+      ? await adminsCol().findOne({ _id: new ObjectId(req.session.userId), status: "active" }) : null;
+    if (!admin) return res.json({ authenticated: false });
     return res.json({
       authenticated: true,
       userType: "admin",
@@ -383,8 +428,9 @@ router.get("/session", async (req, res) => {
     });
   }
 
-  const user = await usersCol().findOne({ _id: new ObjectId(req.session.userId) });
-  if (!user) {
+  const user = ObjectId.isValid(req.session.userId)
+    ? await usersCol().findOne({ _id: new ObjectId(req.session.userId) }) : null;
+  if (!user || user.status === "disabled") {
     return res.json({ authenticated: false });
   }
 
@@ -394,7 +440,29 @@ router.get("/session", async (req, res) => {
   });
 });
 
-router.post("/user/reset-sub-token", requireUser, async (req, res) => {
+get("/sessions", requireAuth, async (req, res) => {
+  const sessions = await listUserSessions(req.session.userType!, req.session.userId!);
+  return res.json({ sessions: sessions.map(({ sid, ...item }) => ({ ...item, current: sid === req.sessionID })) });
+});
+
+del("/sessions/:id", requireAuth, async (req, res) => {
+  const id = req.params.id;
+  if (!/^[a-f0-9]{64}$/.test(id)) return res.status(400).json({ message: "Invalid session id" });
+  const revoked = await revokeUserSession(req.session.userType!, req.session.userId!, id);
+  return res.status(revoked ? 200 : 404).json({ ok: revoked });
+});
+
+post("/sessions/revoke-others", requireAuth, async (req, res) => {
+  const sessions = await listUserSessions(req.session.userType!, req.session.userId!);
+  for (const item of sessions) {
+    if (item.id !== publicSessionId(req.sessionID)) {
+      await revokeUserSession(req.session.userType!, req.session.userId!, item.id);
+    }
+  }
+  return res.json({ ok: true });
+});
+
+post("/user/reset-sub-token", requireUser, async (req, res) => {
   const sessionUserId = req.session.userId;
   if (!sessionUserId || !ObjectId.isValid(sessionUserId)) {
     return res.status(400).json({ message: "Invalid user id" });
@@ -458,7 +526,7 @@ const authLogsQuerySchema = z.object({
     })
 });
 
-router.get("/admin/auth-logs", requireAdmin, async (req, res) => {
+get("/admin/auth-logs", requireAdmin, async (req, res) => {
   const parsed = authLogsQuerySchema.safeParse(req.query);
   if (!parsed.success) {
     return res.status(400).json({ message: "Invalid query params" });

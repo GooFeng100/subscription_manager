@@ -9,14 +9,12 @@ export async function ensureDefaultAdmin() {
   await col.updateOne(
     { username: env.ADMIN_USERNAME },
     {
-      $set: {
-        password_hash,
-        status: "active",
-        updated_at: now
-      },
       $setOnInsert: {
         username: env.ADMIN_USERNAME,
+        password_hash,
+        status: "active",
         created_at: now,
+        updated_at: now,
         last_login_at: null
       }
     },

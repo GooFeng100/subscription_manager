@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { MongoClient, ObjectId } from "mongodb";
+import { Redis } from "ioredis";
+import bcrypt from "bcryptjs";
+
+const base = process.env.AUTH_SMOKE_BASE_URL;
+const mongoUri = process.env.AUTH_SMOKE_MONGO_URI;
+const redisUrl = process.env.AUTH_SMOKE_REDIS_URL;
+const secret = process.env.AUTH_SMOKE_SESSION_SECRET;
+if (!base?.startsWith("http://sm_auth_check_app") || !mongoUri?.includes("sm_auth_check_mongo") || !redisUrl?.includes("sm_auth_check_redis") || !secret) {
+  throw new Error("Smoke test must target the isolated sm_auth_check containers");
+}
+
+const mongo = new MongoClient(mongoUri);
+const redis = new Redis(redisUrl);
+await mongo.connect();
+const db = mongo.db();
+const email = "smoke@example.test";
+const username = "smokeuser01";
+const password = "OriginalPass123";
+const nextPassword = "NextPassword123";
+
+function hash(value) { return crypto.createHmac("sha256", secret).update(value).digest("hex"); }
+async function seedCode(purpose, address, code) {
+  await redis.set(`sm:email-code:${purpose}:${hash(address)}`, `${hash(`${purpose}:${address}:${code}`)}:3`, "EX", 300);
+}
+async function request(path, body, cookie = "", method = "POST", origin = "") {
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}), ...(origin ? { Origin: origin } : {}) },
+    body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
+    redirect: "manual"
+  });
+  const data = await response.json().catch(() => ({}));
+  return { response, data, cookie: response.headers.get("set-cookie")?.split(";")[0] || "" };
+}
+
+try {
+  await seedCode("register", email, "123456");
+  const blockedOrigin = await request("/api/auth/register", { username, password, email, code: "123456" }, "", "POST", "https://evil.example");
+  assert.equal(blockedOrigin.response.status, 403);
+  const registered = await request("/api/auth/register", { username, password, email, code: "123456" });
+  assert.equal(registered.response.status, 201);
+  const user = await db.collection("users").findOne({ username });
+  assert.ok(user?._id instanceof ObjectId);
+  assert.equal(user.sub_token, null);
+  const identity = await db.collection("user_identities").findOne({ provider: "email", provider_subject: email });
+  assert.equal(String(identity.user_id), String(user._id));
+
+  const login = await request("/api/auth/login", { username, password });
+  assert.equal(login.data.userType, "user");
+  assert.ok(login.cookie);
+  const emailLogin = await request("/api/auth/login", { username: email, password });
+  assert.equal(emailLogin.data.userType, "user");
+  const sessions = await request("/api/auth/sessions", undefined, login.cookie, "GET");
+  assert.equal(sessions.data.sessions.length, 2);
+  const revoke = await request("/api/auth/sessions/revoke-others", {}, login.cookie);
+  assert.equal(revoke.data.ok, true);
+  const otherMe = await request("/api/auth/me", undefined, emailLogin.cookie, "GET");
+  assert.equal(otherMe.response.status, 401);
+
+  await db.collection("users").updateOne({ _id: user._id }, { $set: { status: "disabled" } });
+  const disabled = await request("/api/auth/me", undefined, login.cookie, "GET");
+  assert.equal(disabled.response.status, 401);
+  const disabledLogin = await request("/api/auth/login", { username, password });
+  assert.equal(disabledLogin.data.ok, false);
+  await db.collection("users").updateOne({ _id: user._id }, { $set: { status: "inactive" } });
+
+  const loginAgain = await request("/api/auth/login", { username, password });
+  assert.equal(loginAgain.data.userType, "user");
+  const changed = await request("/api/auth/change-password", { oldPassword: password, newPassword: nextPassword }, loginAgain.cookie);
+  assert.equal(changed.data.ok, true);
+  const oldPasswordLogin = await request("/api/auth/login", { username, password });
+  assert.equal(oldPasswordLogin.data.ok, false);
+  const newPasswordLogin = await request("/api/auth/login", { username, password: nextPassword });
+  assert.equal(newPasswordLogin.data.userType, "user");
+  const unchanged = await db.collection("users").findOne({ _id: user._id });
+  assert.equal(unchanged.sub_token, null);
+
+  const legacyId = new ObjectId();
+  const now = new Date();
+  await db.collection("users").insertOne({ _id: legacyId, username: "legacyuser01", password_hash: await bcrypt.hash(password, 12), sub_token: null, status: "inactive", expire_at: null, disable_after: null, created_at: now, updated_at: now, last_login_at: null });
+  const legacyLogin = await request("/api/auth/login", { username: "legacyuser01", password });
+  assert.equal(legacyLogin.data.userType, "user");
+  await seedCode("bind", "legacy@example.test", "234567");
+  const bound = await request("/api/auth/email/bind", { email: "legacy@example.test", code: "234567", password }, legacyLogin.cookie);
+  assert.equal(bound.data.ok, true);
+  const otpLoginCode = "345678";
+  await seedCode("login", "legacy@example.test", otpLoginCode);
+  const otpLogin = await request("/api/auth/email/login", { email: "legacy@example.test", code: otpLoginCode });
+  assert.equal(otpLogin.data.ok, true);
+  const replay = await request("/api/auth/email/login", { email: "legacy@example.test", code: otpLoginCode });
+  assert.equal(replay.response.status, 400);
+  const legacyIdentity = await db.collection("user_identities").findOne({ provider: "email", provider_subject: "legacy@example.test" });
+  assert.equal(String(legacyIdentity.user_id), String(legacyId));
+  await seedCode("bind", "changed@example.test", "456789");
+  const changedEmail = await request("/api/auth/email/bind", { email: "changed@example.test", code: "456789", password }, legacyLogin.cookie);
+  assert.equal(changedEmail.data.ok, true);
+  assert.equal(await db.collection("user_identities").countDocuments({ provider: "email", user_id: legacyId }), 1);
+  await seedCode("reset", "changed@example.test", "567890");
+  const reset = await request("/api/auth/email/reset-password", { email: "changed@example.test", code: "567890", password: nextPassword });
+  assert.equal(reset.data.ok, true);
+  const revokedAfterReset = await request("/api/auth/me", undefined, legacyLogin.cookie, "GET");
+  assert.equal(revokedAfterReset.response.status, 401);
+  const resetLogin = await request("/api/auth/login", { username: "legacyuser01", password: nextPassword });
+  assert.equal(resetLogin.data.userType, "user");
+  const googleUnconfigured = await request("/api/auth/google/start", undefined, "", "GET");
+  assert.equal(googleUnconfigured.response.status, 503);
+  console.log("Isolated auth smoke test passed: registration, password/email/OTP login, session revoke, disabled account, password change/reset, legacy binding, email change, OTP replay and Google-disabled behavior.");
+} finally {
+  await Promise.all([mongo.close(), redis.quit()]);
+}

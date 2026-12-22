@@ -15,7 +15,7 @@ function normalizeMessage(kind: AuthKind, status: number, message: string) {
   }
 
   if (kind === "register") {
-    if (status === 409) return "用户名已存在";
+    if (status === 409) return text || "用户名或邮箱已存在";
     if (status === 429) return "注册过于频繁，请稍后再试";
     if (status === 400) {
       return text || "请检查用户名和密码格式";

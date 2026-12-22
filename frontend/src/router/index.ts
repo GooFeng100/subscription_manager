@@ -1,6 +1,9 @@
 import { createRouter, createWebHistory } from "vue-router";
 import RegisterPage from "../pages/RegisterPage.vue";
 import LoginPage from "../pages/LoginPage.vue";
+import ForgotPasswordPage from "../pages/ForgotPasswordPage.vue";
+import GoogleSetupPage from "../pages/GoogleSetupPage.vue";
+import AccountSecurityPage from "../pages/AccountSecurityPage.vue";
 import DashboardPage from "../pages/DashboardPage.vue";
 import RedeemPage from "../pages/RedeemPage.vue";
 import PasswordPage from "../pages/PasswordPage.vue";
@@ -23,7 +26,10 @@ export const router = createRouter({
     { path: "/", redirect: "/login" },
     { path: "/register", component: RegisterPage },
     { path: "/login", component: LoginPage },
+    { path: "/forgot-password", component: ForgotPasswordPage },
+    { path: "/google/setup", component: GoogleSetupPage },
     { path: "/dashboard", component: DashboardPage },
+    { path: "/account/security", component: AccountSecurityPage },
     { path: "/redeem", component: RedeemPage },
     { path: "/password", component: PasswordPage },
     { path: "/help", component: HelpPage },
@@ -39,7 +45,7 @@ export const router = createRouter({
   ]
 });
 
-const publicPaths = new Set(["/login", "/register", "/help"]);
+const publicPaths = new Set(["/login", "/register", "/forgot-password", "/google/setup", "/help"]);
 type Me = {
   userType?: "admin" | "user";
   dashboard?: string;

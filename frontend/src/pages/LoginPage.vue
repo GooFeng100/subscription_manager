@@ -3,14 +3,14 @@
     <form class="form" @submit.prevent="submit">
       <FormField
         v-model="username"
-        label="用户名"
+        :label="mode === 'password' ? '用户名或邮箱' : '邮箱'"
         id="login-username"
         name="username"
-        placeholder="请输入用户名"
+        :placeholder="mode === 'password' ? '请输入用户名或邮箱' : '请输入已绑定邮箱'"
         autocomplete="username"
         :icon-src="usernameIcon"
       />
-      <FormField
+      <FormField v-if="mode === 'password'"
         v-model="password"
         label="密码"
         id="login-password"
@@ -20,12 +20,20 @@
         autocomplete="current-password"
         :icon-src="passwordIcon"
       />
-      <LoadingButton :loading="loading" :disabled="!username || !password" loading-text="登录中..." @click="submit">
+      <div v-else class="code-row">
+        <FormField v-model="code" label="邮箱验证码" id="login-code" name="code" placeholder="6 位验证码" autocomplete="one-time-code" />
+        <button type="button" :disabled="sending || !username" @click="sendCode">{{ sending ? '发送中...' : '发送验证码' }}</button>
+      </div>
+      <TurnstileChallenge v-if="mode === 'code'" ref="turnstile" v-model="turnstileToken" action="email_login" />
+      <LoadingButton :loading="loading" :disabled="!username || (mode === 'password' ? !password : !code)" loading-text="登录中..." @click="submit">
         登录
       </LoadingButton>
+      <button class="mode-button" type="button" @click="mode = mode === 'password' ? 'code' : 'password'">{{ mode === 'password' ? '使用邮箱验证码登录' : '使用密码登录' }}</button>
+      <a v-if="googleEnabled" class="mode-button google-link" href="/api/auth/google/start">使用 Google 登录</a>
       <p class="msg" :class="{ ok: msgType === 'ok', err: msgType === 'err' }">{{ msg }}</p>
       <hr class="divider" />
       <p class="switch">没有账号？<RouterLink to="/register">立即注册</RouterLink></p>
+      <p class="switch"><RouterLink to="/forgot-password">忘记密码？</RouterLink></p>
       <div class="actions">
         <RouterLink class="help-button" to="/help">使用帮助</RouterLink>
       </div>
@@ -39,6 +47,7 @@ import { RouterLink, useRouter } from 'vue-router';
 import AuthLayout from '../components/auth/AuthLayout.vue';
 import FormField from '../components/ui/FormField.vue';
 import LoadingButton from '../components/ui/LoadingButton.vue';
+import TurnstileChallenge from '../components/auth/TurnstileChallenge.vue';
 import { api } from '../lib/api';
 import { postAuthJson } from '../lib/auth-request';
 import { getHomePath } from '../lib/auth-navigation';
@@ -54,6 +63,12 @@ type Session = {
 const router = useRouter();
 const username = ref('');
 const password = ref('');
+const code = ref('');
+const mode = ref<'password' | 'code'>('password');
+const sending = ref(false);
+const turnstileToken = ref('');
+const turnstile = ref<{ reset: () => void } | null>(null);
+const googleEnabled = ref(false);
 const loading = ref(false);
 const msg = ref('');
 const msgType = ref<'ok' | 'err' | ''>('');
@@ -82,7 +97,7 @@ async function redirectIfAuthenticated() {
 }
 
 async function submit() {
-  if (!username.value || !password.value || loading.value) return;
+  if (!username.value || (mode.value === 'password' ? !password.value : !code.value) || loading.value) return;
   if (!username.value.trim()) {
     msg.value = '请输入用户名';
     msgType.value = 'err';
@@ -91,10 +106,9 @@ async function submit() {
   loading.value = true;
   clearMessage();
 
-  const result = await postAuthJson<{ message?: string; dashboard?: string; userType?: string }>('login', '/api/auth/login', {
-    username: username.value.trim(),
-    password: password.value
-  });
+  const result = mode.value === 'password'
+    ? await postAuthJson<{ message?: string; dashboard?: string; userType?: string }>('login', '/api/auth/login', { username: username.value.trim(), password: password.value })
+    : await postAuthJson<{ message?: string; dashboard?: string; userType?: string }>('login', '/api/auth/email/login', { email: username.value.trim(), code: code.value.trim() });
   if (!result.ok) {
     msg.value = result.message;
     msgType.value = 'err';
@@ -108,8 +122,24 @@ async function submit() {
   loading.value = false;
 }
 
+async function sendCode() {
+  if (sending.value || !username.value) return;
+  sending.value = true;
+  const result = await postAuthJson('login', '/api/auth/email/login-code', { email: username.value.trim(), turnstileToken: turnstileToken.value });
+  turnstile.value?.reset();
+  msg.value = result.ok ? String(result.data.message || '验证码请求已提交') : result.message;
+  msgType.value = result.ok ? 'ok' : 'err';
+  sending.value = false;
+}
+
 onMounted(() => {
   void redirectIfAuthenticated();
+  void fetch('/config').then((resp) => resp.json()).then((data: { googleEnabled?: boolean }) => { googleEnabled.value = Boolean(data.googleEnabled); }).catch(() => undefined);
+  const error = new URLSearchParams(window.location.search).get('error');
+  if (error) {
+    msg.value = error === 'link_existing_account' ? '此邮箱已有账号，请先用原方式登录后绑定 Google' : 'Google 登录未完成，请重试';
+    msgType.value = 'err';
+  }
 });
 </script>
 
@@ -118,6 +148,10 @@ onMounted(() => {
   display: grid;
   gap: 12px;
 }
+.code-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px; }
+.code-row button, .mode-button { min-height: 42px; border: 1px solid #1d4ed8; border-radius: 8px; color: #1d4ed8; background: #eff6ff; cursor: pointer; }
+.google-link { display: grid; place-items: center; text-decoration: none; }
+.code-row button:disabled { opacity: .5; cursor: not-allowed; }
 
 .divider {
   border: 0;

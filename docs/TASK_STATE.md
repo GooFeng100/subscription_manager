@@ -1,5 +1,32 @@
 # TASK_STATE
 
+## 2026-12-23 用户认证新增模块代码分支（未部署）
+
+- 当前目标与完成状态：按用户本轮明确授权，在 `/srv/projects/subscription-manager` 新建 `codex/auth-module` 分支并实现方案 C 的认证扩展代码。保留现有 `users._id`、`sub_token` 和订阅/授权业务表。邮箱绑定采用六位验证码；新注册要求用户名、邮箱、密码和验证码；用户名或已验证邮箱均可配密码登录。新 Google 用户须设置真实备用密码。代码及隔离回归完成，生产部署未进行。
+- 文件变更：新增后端 `lib/session-store.ts`、`lib/async-route.ts`、`routes/email-auth.ts`、`routes/google-auth.ts`、`services/email-code.ts`、`services/google-oidc.ts`、`services/session-auth.ts`、`services/turnstile.ts`、`test/auth-smoke.mjs`；修改认证路由、数据库索引、权限中间件、启动配置和管理员初始化。新增前端找回密码、Google 开户、账号安全与 Turnstile 组件，修改登录、注册、路由和用户导航。更新 `.env.example`、`backend/.env.example`、`.gitignore`、`docs/auth-module/README.md`、可行性报告摘要及本文件。上轮分析文档一并保留在当前分支。
+- 关键命令：`git switch -c codex/auth-module`；Docker Node 20 容器内执行后端 `npm run build`、`npm run lint`，前端 `npm ci --no-audit --no-fund`、`npm run build`；使用专属 `sm_auth_check_*` Mongo/Redis/app 容器运行 `backend/test/auth-smoke.mjs` 两次；隔离管理员账号禁用后重启 app，状态仍为 disabled；`git diff --check`。开发、构建、测试均在用户指定的 `/srv/projects/subscription-manager` 执行。未运行 `docker compose up/build` 或连接生产数据库执行写入。
+- Docker/容器状态：隔离测试网络 `sm_auth_check_20261223` 与四个隔离容器在测试后均已停止，测试数据保留于停止的 Mongo 容器；生产 app、web、Mongo、Redis、Caddy 均未由本轮重建或重启。当前生产容器实际健康状态未另行查询。
+- API/界面状态：隔离 API 已验证注册、用户名与邮箱密码登录、邮箱 OTP 登录及重放拒绝、老用户绑定/更换邮箱、改密/找回密码、会话列出/退出其他设备、禁用账号即时拒绝、跨站 Origin 拒绝、Google 未配置时返回 503；前后端构建与后端 lint 通过。Google 真实回调、Resend 投递、Turnstile 服务端真实校验和浏览器交互仍需配置外部服务后在隔离环境验收；生产 API/页面仍为旧版。
+- 下一步与阻点：部署前需配置发信域和 Resend、Google OAuth Client 及精确回调、Turnstile 站点/密钥；为 HTTPS 部署设置 Secure Cookie，备份并核验 Mongo/Redis，再做真实邮件/OAuth/浏览器验收和灰度。当前外部服务凭据未提供，不能完成真实提供商验收。旧 AGENTS 中 NAS 路径由用户先前明确更正为本轮工作目录。
+
+## 2026-12-23 认证重构方案确认与项目路径更正
+
+- 当前目标与完成状态：项目负责人确认采用方案 C（沿用现有用户数据库）、邮箱验证码绑定，以及新 Google 用户设置真实密码；确认实际项目目录为 `/srv/projects/subscription-manager`。方案决策已同步到报告，尚未开始业务代码实施。
+- 文件变更：更新 `docs/auth-feasibility/README.md`、`01-current-system-audit.md`、`03-database-mapping.md`、`05-user-portal-plan.md`、`07-migration-and-rollback.md`、`08-implementation-roadmap.md` 和本文件；无业务代码、数据库或部署配置变更。旧 AGENTS 文件中的 NAS 路径被用户本轮明确更正，未改历史任务记录。
+- 关键命令：只读 `rg`、`git status`、`sed` 核对报告与旧路径；应用文档补丁。未运行开发、构建、测试、Docker 或生产接口命令。
+- Docker/容器状态：本轮未访问 Docker，状态未知，未重建或重启。
+- API/界面状态：未调用 API 或进行界面测试；既有接口状态未变。
+- 下一步与阻点：按已确认方案进入实施准备时，先在 `/srv/projects/subscription-manager` 做只读数据/部署核验与隔离测试；生产数据和外部服务配置仍待核验。本轮无项目路径阻点。
+
+## 2026-12-23 用户认证与用户端重构可行性分析（仅文档）
+
+- 当前目标与完成状态：已完成当前工作区源码审计、Better Auth v1.7.31 官方资料调研、数据库字段映射、三方案加权评分及实施/回滚/验收设计；推荐先扩展现有认证（方案 C），Better Auth 独立身份方案 B 留作后续 PoC。仅文档交付，未获实施批准。
+- 文件变更：新增 `docs/auth-feasibility/README.md`、`01-current-system-audit.md`、`02-better-auth-compatibility.md`、`03-database-mapping.md`、`04-architecture-comparison.md`、`05-user-portal-plan.md`、`06-security-assessment.md`、`07-migration-and-rollback.md`、`08-implementation-roadmap.md`；更新本文件。未改业务代码、配置、数据库或用户数据。
+- 关键命令：只读 `cat`/`rg`/`nl`/`sed` 检查后端、前端、Compose 与本文件；`ls -ld` 确认 NAS 路径不存在；浏览 Better Auth、Shadcn-vue、Google、Cloudflare、Resend、Nodemailer 官方资料；仅写上述报告及本任务状态。未执行开发、构建、测试、`docker compose` 或生产 API 请求。
+- Docker/容器状态：本轮未访问 Docker；运行状态未知，未重建/重启。当前工作区为 `/srv/projects/subscription-manager`；指令指定 `/vol1/1000/docker/subscription_manager` 在本环境不存在。
+- API/界面状态：本轮未调用接口或运行浏览器测试；源代码显示当前登录为 `express-session`、无独立邮箱字段及完整新认证能力，详见报告。实际部署版本/接口状态待核验。
+- 下一步与阻点：项目负责人审核技术选型；实施前在指定 NAS 项目目录做只读生产数据/拓扑核验及隔离 PoC。当前阻点是 NAS 路径不可访问，且本阶段禁止实施重构和生产数据变更。
+
 ## 2026-12-17 Clash 与 SS 订阅信息增加节点组
 
 - 当前目标与完成状态：Clash 首个策略组按“订阅信息｜版本号｜节点组｜到期日”显示；SS 首个节点名增加节点组。已实现、部署并用两个不同节点组的现有用户验证通过。

@@ -1,0 +1,80 @@
+import crypto from "node:crypto";
+import { env } from "../config/env.js";
+import { redis } from "../lib/redis.js";
+
+export type EmailCodePurpose = "register" | "bind" | "login" | "reset";
+
+export function normalizeEmail(value: string) {
+  return value.trim().toLowerCase();
+}
+
+function digest(value: string) {
+  return crypto.createHmac("sha256", env.SESSION_SECRET).update(value).digest("hex");
+}
+
+function codeKey(purpose: EmailCodePurpose, email: string) {
+  return `sm:email-code:${purpose}:${digest(email)}`;
+}
+
+export async function sendEmailCode(purpose: EmailCodePurpose, email: string, ip: string) {
+  if (env.EMAIL_PROVIDER !== "resend" || !env.EMAIL_FROM || !env.RESEND_API_KEY) {
+    throw new Error("Email delivery is not configured");
+  }
+  const ipKey = `sm:email-rate:ip:${digest(ip)}`;
+  const emailKey = `sm:email-rate:addr:${digest(email)}`;
+  const [ipCount, emailCount] = await Promise.all([redis.incr(ipKey), redis.incr(emailKey)]);
+  if (ipCount === 1) await redis.expire(ipKey, 3600);
+  if (emailCount === 1) await redis.expire(emailKey, 3600);
+  if (ipCount > 20 || emailCount > 5) return false;
+
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+  const key = codeKey(purpose, email);
+  const value = digest(`${purpose}:${email}:${code}`);
+  const reserved = await redis.set(key, `${value}:3`, "EX", 300, "NX");
+  if (reserved !== "OK") return false;
+  const labels: Record<EmailCodePurpose, string> = {
+    register: "注册", bind: "绑定邮箱", login: "登录", reset: "重置密码"
+  };
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        from: env.EMAIL_FROM,
+        to: [email],
+        subject: `订阅分发系统${labels[purpose]}验证码`,
+        text: `您的验证码是 ${code}，5 分钟内有效。若非本人操作，请忽略。`
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) throw new Error(`Email provider returned ${response.status}`);
+  } catch (error) {
+    // Only remove the value created by this request.
+    await redis.eval("if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0", 1, key, `${value}:3`);
+    throw error;
+  }
+  return true;
+}
+
+const CONSUME_SCRIPT = `
+local value = redis.call('GET', KEYS[1])
+if not value then return 0 end
+local hash, attempts = string.match(value, '^([^:]+):([0-9]+)$')
+if hash == ARGV[1] then
+  redis.call('DEL', KEYS[1])
+  return 1
+end
+attempts = tonumber(attempts) - 1
+if attempts <= 0 then redis.call('DEL', KEYS[1])
+else redis.call('SET', KEYS[1], hash .. ':' .. attempts, 'KEEPTTL') end
+return 0
+`;
+
+export async function consumeEmailCode(purpose: EmailCodePurpose, email: string, code: string) {
+  if (!/^\d{6}$/.test(code)) return false;
+  const result = await redis.eval(CONSUME_SCRIPT, 1, codeKey(purpose, email), digest(`${purpose}:${email}:${code}`));
+  return result === 1;
+}

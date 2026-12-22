@@ -5,5 +5,8 @@ declare module "express-session" {
     userId?: string;
     userType?: "admin" | "user";
     username?: string;
+    loginAt?: number;
+    loginIp?: string;
+    loginUserAgent?: string;
   }
 }

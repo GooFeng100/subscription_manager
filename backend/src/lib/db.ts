@@ -41,6 +41,17 @@ export type AuthLogDoc = {
   created_at: Date;
 };
 
+export type UserIdentityDoc = {
+  _id?: ObjectId;
+  user_id?: ObjectId;
+  provider: "email" | "google";
+  provider_subject: string;
+  status: "pending" | "active";
+  verified_at: Date;
+  created_at: Date;
+  updated_at: Date;
+};
+
 export type ActivationCodeStatus = "unused" | "used" | "revoked";
 export type ActivationCodeMode = "add_days" | "fixed_expire_date";
 
@@ -192,6 +203,10 @@ export function authLogsCol() {
   return getDb().collection<AuthLogDoc>("auth_logs");
 }
 
+export function userIdentitiesCol() {
+  return getDb().collection<UserIdentityDoc>("user_identities");
+}
+
 export function activationCodesCol() {
   return getDb().collection<ActivationCodeDoc>("activation_codes");
 }
@@ -243,6 +258,11 @@ export async function ensureIndexes() {
   await adminsCol().createIndex({ username: 1 }, { unique: true });
   await authLogsCol().createIndex({ created_at: 1 });
   await authLogsCol().createIndex({ username: 1, created_at: 1 });
+  await userIdentitiesCol().createIndex({ provider: 1, provider_subject: 1 }, { unique: true });
+  await userIdentitiesCol().createIndex(
+    { user_id: 1, provider: 1 },
+    { unique: true, partialFilterExpression: { user_id: { $type: "objectId" } } }
+  );
   await activationCodesCol().createIndex({ code: 1 }, { unique: true });
   await activationCodesCol().createIndex({ node_group_id: 1, status: 1 });
   await activationCodesCol().createIndex({ status: 1, created_at: -1 });
