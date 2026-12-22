@@ -19,7 +19,7 @@
 
 ## 运行配置
 
-当前已在 `/srv/projects/subscription-manager` 的局域网入口以兼容模式部署。邮件和 Google 凭据尚未配置，因此 `/config` 返回 `emailEnabled:false`、`googleEnabled:false`；新注册沿用用户名和密码，登录仍用用户名和密码。配置完整邮件服务后，新注册自动要求用户名、邮箱、密码和六位邮箱验证码。
+当前仅在 `/srv/projects/subscription-manager` 的本地开发环境以兼容模式运行和验证，尚未推送到公网服务器。邮件和 Google 凭据尚未配置，因此 `/config` 返回 `emailEnabled:false`、`googleEnabled:false`；新注册沿用用户名和密码，登录仍用用户名和密码。配置完整邮件服务后，新注册自动要求用户名、邮箱、密码和六位邮箱验证码。
 
 启用完整认证能力前，应在现有 `.env` 设置以下值，并完成真实服务验收：
 
@@ -37,7 +37,7 @@
 
 ## 数据与发布
 
-启动时 `ensureIndexes()` 在新增 `user_identities` 上创建 `(provider,provider_subject)` 唯一索引、`(user_id,provider)` 条件唯一索引。无需重建或导入 `users`，也不修改现有订阅 token。2026-12-23 已备份 Mongo/Redis 至项目内忽略目录 `backups/auth-20261223/`，重建 app/web 并完成局域网验证；原有 13 名用户的订阅字段摘要与真实 SS 订阅响应摘要部署前后一致。生产启用邮件/Google 后，应实际验证邮件送达、Google 回调、HTTPS Cookie、Turnstile 与反向代理 Origin。当前公开域名 `https://sub.889100.xyz` 仍返回旧版 `/config`，与本机局域网部署不是同一更新入口；需先查明该域名的实际后端或发布链路。
+启动时 `ensureIndexes()` 在新增 `user_identities` 上创建 `(provider,provider_subject)` 唯一索引、`(user_id,provider)` 条件唯一索引。无需重建或导入 `users`，也不修改现有订阅 token。2026-12-23 已备份本地 Mongo/Redis 至项目内忽略目录 `backups/auth-20261223/`，重建本地 app/web 并完成局域网验证；原有 13 名用户的订阅字段摘要与真实 SS 订阅响应摘要部署前后一致。按用户确认的流程，继续在本地开发和验证，全部开发完成后才推送到公网服务器；届时再验收真实邮件送达、Google 回调、HTTPS Cookie、Turnstile 与反向代理 Origin。公网域名目前保持旧版，符合此流程。
 
 ## 本地验证
 
