@@ -25,7 +25,8 @@
           <span class="avatar">{{ userInitial }}</span>
           <span>{{ username || '未登录' }}</span>
         </div>
-        <button type="button" @click="logout">退出登录</button>
+        <button type="button" :disabled="loggingOut" @click="logout">{{ loggingOut ? '退出中…' : '退出登录' }}</button>
+        <p v-if="logoutError" class="logout-error" role="alert">{{ logoutError }}</p>
       </div>
     </aside>
 
@@ -39,13 +40,14 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
+import { RouterLink } from 'vue-router';
 import { api } from '../../lib/api';
 import { redirectToLogin } from '../../lib/auth-navigation';
 import markIcon from '../../assets/icons/mark.png';
 
-const router = useRouter();
 const username = ref('');
+const loggingOut = ref(false);
+const logoutError = ref('');
 
 const userInitial = computed(() => (username.value ? username.value[0].toUpperCase() : 'A'));
 
@@ -63,10 +65,15 @@ onMounted(async () => {
 });
 
 async function logout() {
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+  logoutError.value = '';
   try {
     await api('/api/auth/logout', { method: 'POST' });
-  } finally {
-    await router.push('/login');
+    redirectToLogin();
+  } catch (error) {
+    logoutError.value = (error as Error).message || '退出失败，请重试';
+    loggingOut.value = false;
   }
 }
 </script>
@@ -75,6 +82,7 @@ async function logout() {
 .admin-shell {
   display: grid;
   grid-template-columns: 260px 1fr;
+  align-items: start;
   min-height: calc(100vh - 24px);
   gap: 14px;
 }
@@ -85,7 +93,12 @@ async function logout() {
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 24px);
+  position: sticky;
+  top: 12px;
+  box-sizing: border-box;
+  height: calc(100vh - 24px);
+  height: calc(100dvh - 24px);
+  overflow-y: auto;
 }
 
 .brand {
@@ -193,6 +206,17 @@ async function logout() {
   box-shadow: 0 0 0 3px rgba(44, 99, 222, 0.22);
 }
 
+.footer button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.logout-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
 .content {
   display: grid;
 }
@@ -211,7 +235,9 @@ async function logout() {
   }
 
   .sidebar {
-    min-height: auto;
+    position: static;
+    height: auto;
+    overflow: visible;
   }
 
   .menu {

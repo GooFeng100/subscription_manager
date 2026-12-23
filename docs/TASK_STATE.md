@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 管理后台退出登录修复
+
+- 当前目标与完成状态：修复后台侧栏退出按钮随长页面落到视口下方，以及退出后可能因前端认证缓存仍被路由守卫带回后台的问题。代码、本地构建、浏览器验证和本地 web 更新已完成；未推送公网。
+- 文件变更与关键命令：`frontend/src/components/admin/AdminLayout.vue` 将桌面侧栏限制为视口高度并允许内部滚动，退出成功时清理认证缓存并进入登录页，退出失败时就地提示并允许重试，提交期间禁用按钮；本文件记录结果。项目内忽略目录 `backups/auth-ui-20261223/admin-logout.mjs` 为临时浏览器验证脚本。在 `/srv/projects/subscription-manager` 执行 `docker compose build web`、`docker compose up -d --no-deps web`、Playwright Chromium 浏览器模拟、`curl /admin/users`、`curl /health`、`docker compose ps` 和 `git diff --check`。
+- Docker/容器状态：本地 web 已重建并运行，app 和 subconverter 保持运行；`/health` HTTP 200，Mongo 和 Redis connected。公网服务器未改。
+- API/界面状态：桌面 1280×600 视口且主区域为 2500px 高时，退出按钮仍在可视范围内。浏览器模拟退出接口失败后显示错误并可重试，成功退出后进入 `/login`，刷新仍留在登录页；测试拦截了认证接口，未操作真实管理员账号。`/admin/users` HTTP 200。
+- 下一步与阻点：用户刷新本地后台页面即可使用退出按钮；真实管理员会话需用户本人点击验收。当前无代码或容器阻点。
+
 ## 2026-12-23 Google 绑定邮箱显示与用户名缩短
 
 - 当前目标与完成状态：用户已通过真实 Google 授权登录，并要求账户安全页显示所绑 Google 账号、缩短 Google 自动生成的用户名。代码、本地构建、隔离接口测试和本地部署已完成；已存在的旧长用户名及 Google 邮箱展示需该账号再次 Google 登录后由真实授权信息补齐，尚待用户确认界面。
