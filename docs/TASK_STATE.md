@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 Google 跨网络认证入口排查
+
+- 当前目标与完成状态：用户删除此前 Google 注册的测试用户，想从非本机浏览器重新测试 Google 授权；原 SSH 转发断开后浏览器无法连接 `localhost`。已确认当前回调固定为 `http://localhost:8084/api/auth/google/callback`，从其他设备直接访问局域网 IP 无法使用该回调；跨网络方案尚待确认是仅本人 Tailscale 设备访问，还是将开发站通过 HTTPS 向任意联网设备开放。
+- 文件变更与关键命令：本轮仅更新本文件。于 `/srv/projects/subscription-manager` 只读检查 Google OAuth 代码、管理员删除用户代码、`.env` 的非敏感 URL/Origin 配置、容器状态、Tailscale DNS/Serve/Funnel 状态、局域网地址、现有域名响应；通过 Google 与 Tailscale 官方文档核对回调 URI 和 HTTPS 要求。未输出 Google Secret、未修改服务或网络配置。
+- Docker/容器状态：本轮未重建或重启；app、web、subconverter 运行。Tailscale 已在线，设备 DNS 名称为 `gfubuntu.tail206384.ts.net`，目前无 Serve/Funnel 配置。现有 `sub.889100.xyz` 经 Cloudflare，当前读取遇到挑战页，不能作为已验证的本地开发入口。
+- API/界面状态：Google 凭据已配置，后端当前生成的授权回调 URI 为 `http://localhost:8084/api/auth/google/callback`。管理员删除用户接口同时清理对应 `user_identities`，同一 Google 账号可重新走注册授权（仍受常规注册开关及 IP 限额约束）。Google Web OAuth 要求回调与控制台登记值完全一致；非 localhost 地址须使用 HTTPS 域名，不能直接把局域网 HTTP IP 当回调。
+- 下一步与阻点：短期重新测试可从浏览器设备重建 SSH 转发 `ssh -N -L 8084:127.0.0.1:8084 gf@192.168.10.5`。固定跨网络方案需先确定访问范围，再建立对应 HTTPS 入口、更新 Google 控制台授权回调和本地 `.env`、重启 app，并进行真实授权验证；不应将测试站误接到现有公网生产域名。
+
 ## 2026-12-23 管理后台退出登录本地 Origin 配置修复
 
 - 当前目标与完成状态：用户反馈前轮前端修复后仍无法退出，并询问 app 是否重新加载。确认前轮只重建了 web；本轮定位到 app 的 Origin 白名单仅含 `http://localhost:8084`，从 `127.0.0.1` 或局域网 IP 访问时浏览器的 POST 请求返回 403 `Invalid request origin`。已补齐本地可信访问地址、重启 app，并通过真实浏览器登录/退出流程验证成功。未推送公网。
