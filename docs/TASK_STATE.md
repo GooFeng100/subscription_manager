@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 Google 任意联网设备测试入口准备
+
+- 当前目标与完成状态：用户选择让任意联网设备可访问本地开发站，以便重新测试 Google 授权。已选定本机 Tailscale Funnel 的固定 HTTPS 主机名 `gfubuntu.tail206384.ts.net` 作为候选入口，但 Tailscale CLI 返回“Funnel is not enabled on your tailnet”，需要账号管理员先在 `https://login.tailscale.com/f/funnel?node=nDSyKxERkf11CNTRL` 启用。入口尚未开放，Google Console 回调及本地 `.env` 尚未切换，真实跨网络授权未完成。
+- 文件变更与关键命令：`compose.yaml` 改为从 `.env` 读取 `SESSION_COOKIE_SECURE`，为 HTTPS 会话 Cookie 做准备；`docs/auth-module/README.md` 补充跨网络 OAuth 同源入口和 HTTPS 配置要求；本文件同步状态。于 `/srv/projects/subscription-manager` 执行 `tailscale funnel --bg 8084` 与 `--yes` 尝试、`tailscale funnel status`、`docker compose config --format json`（仅输出非敏感 Cookie 配置检查结果）、只读检查本地 Caddy 路由和现有域名。Funnel 命令等待管理员批准时已终止，未修改其他项目或公网域名。
+- Docker/容器状态：本轮未重建或重启；app、web、subconverter 沿用本地运行容器。Funnel 当前无 Serve 配置，开发站仍仅通过原本地入口可达；`sub.889100.xyz` 未改动。
+- API/界面状态：Compose 解析确认当前 `SESSION_COOKIE_SECURE` 仍为字符串 `false`，现有 HTTP 本地测试不受影响。Google OAuth 仍生成 `http://localhost:8084/api/auth/google/callback`；待 HTTPS Funnel 启用后需精确切换到 `https://gfubuntu.tail206384.ts.net/api/auth/google/callback` 并在 Google Cloud 登记，随后验证是否能由公网浏览器访问及完成授权。
+- 下一步与阻点：用户需完成 Tailscale 管理页的 Funnel 授权；完成后运行 `tailscale funnel --bg 8084`，验证 HTTPS 入口，更新 Google Console 授权回调，修改本地 `.env` 的 `APP_BASE_URL` 和 `SESSION_COOKIE_SECURE`，重建 web、重启 app，并做真实登录/退出测试。若 Google Console 拒绝 `ts.net` 回调，则改用用户自有 `dev.889100.xyz` 与独立 HTTPS 隧道。
+
 ## 2026-12-23 Google 跨网络认证入口排查
 
 - 当前目标与完成状态：用户删除此前 Google 注册的测试用户，想从非本机浏览器重新测试 Google 授权；原 SSH 转发断开后浏览器无法连接 `localhost`。已确认当前回调固定为 `http://localhost:8084/api/auth/google/callback`，从其他设备直接访问局域网 IP 无法使用该回调；跨网络方案尚待确认是仅本人 Tailscale 设备访问，还是将开发站通过 HTTPS 向任意联网设备开放。

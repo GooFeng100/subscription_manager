@@ -31,13 +31,15 @@
 |---|---|
 | `APP_BASE_URL` | 公开访问站点的准确 HTTPS 地址；用于 Origin、Turnstile hostname 及 Google 回调。 |
 | `SESSION_SECRET` | 强随机密钥；也用于验证码 HMAC。 |
-| `SESSION_COOKIE_SECURE=true` | HTTPS 站点应启用 Secure Cookie。当前 Compose 文件显式设为 `false`，上线前需同步调整实际部署配置。 |
+| `SESSION_COOKIE_SECURE=true` | HTTPS 站点应启用 Secure Cookie；Compose 从 `.env` 读取该值，本地 HTTP 测试默认 `false`。 |
 | `AUTH_ALLOWED_ORIGINS` | 可选，额外允许的前端 Origin，逗号分隔；仅填可信开发/正式来源。 |
 | `EMAIL_PROVIDER=resend`、`EMAIL_FROM`、`RESEND_API_KEY` | 开启邮箱发送。未配置时发送接口返回 503，不会生成无法验证的账号。发信域需完成 SPF/DKIM/DMARC。发送器集中于 `services/email-code.ts`，可扩展 SMTP。 |
 | `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | 两项齐备才展示 Google 登录。Google Console 中精确登记 `<APP_BASE_URL 的 origin>/api/auth/google/callback`。本地测试可使用 `localhost` 回调或 HTTPS 域名；当前局域网 IP 的 HTTP 地址不符合 Google 回调地址规则。 |
 | `TURNSTILE_ENABLED=true`、`TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY` | 验证码发送入口启用 Turnstile；前端提交 token，服务端核对 success、hostname、action。 |
 
 `/config` 只返回公开的邮箱、Google、Turnstile 功能状态及 Turnstile Site Key，绝不返回私钥。邮箱和 Google 服务不开启时，旧用户名密码注册及登录仍可使用。Google 身份另存授权时返回的 Google 邮箱，仅在本人账户安全页展示；它不会被当作本站邮箱验证码绑定。旧 Google 身份在再次 Google 登录时补齐显示邮箱。新 Google 用户初始只有 Google 登录方式；如需邮箱验证码登录，应在账号安全页用验证码绑定邮箱，随后可通过找回密码流程设置本站密码。来源校验同时接受 `.env` 中的 `APP_BASE_URL` 和后台运行设置 `site_domain` 的 origin。
+
+任意联网设备测试时，先建立固定 HTTPS 入口，再将该入口写入 `APP_BASE_URL` 并在 Google Cloud 的 Web OAuth 客户端登记完全相同的回调地址。所有 Google 登录/绑定操作都应从该 HTTPS 入口开始，以保证 state Cookie 与回调在同一主机名下。切换至 HTTPS 后把 `SESSION_COOKIE_SECURE` 设为 `true`，重建本地 web、重启 app，再测试授权、会话和退出。仅改变 `AUTH_ALLOWED_ORIGINS` 不能让 Google 回调在局域网 HTTP IP 上生效。
 
 ## 数据与发布
 

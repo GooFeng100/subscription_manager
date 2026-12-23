@@ -30,7 +30,7 @@ services:
       MONGODB_URI: ${MONGODB_URI:-mongodb://mongodb:27017/subscription_manager}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       CONVERTER_BACKEND_URL: ${CONVERTER_BACKEND_URL:-http://subconverter:25500/sub}
-      SESSION_COOKIE_SECURE: "false"
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
       NODE_OPTIONS: --max-old-space-size=192
       SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-sm_session}
       SESSION_SECRET: ${SESSION_SECRET:-please-change-me}
