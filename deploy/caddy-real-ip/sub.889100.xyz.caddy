@@ -1,0 +1,11 @@
+sub.889100.xyz {
+    encode zstd gzip
+
+    @backend path /api/* /sub/* /config /health
+    reverse_proxy @backend app:3000 {
+        # Replace any client-supplied XFF. Express trusts exactly this Caddy hop.
+        header_up X-Forwarded-For {client_ip}
+    }
+
+    reverse_proxy web:80
+}

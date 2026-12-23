@@ -1,5 +1,53 @@
 # TASK_STATE
 
+## 2026-12-23 日志 IP 归属地展示
+
+- 当前目标与完成状态：已在本地为管理后台的登录日志和订阅访问日志增加 IP 归属地显示；公网 IP 由服务端批量查询，旧日志也可展示，内网 IP 显示“内网地址”，查询无结果显示“归属地未知”。归属地是网络出口的大致位置，不代表用户设备的精确位置。尚未推送或部署公网。
+- 文件变更与关键命令：新增 `backend/src/lib/ip-location.ts`，更新 `backend/src/routes/stage7.ts`、`frontend/src/pages/AdminLogsPage.vue` 和本文件。使用 Country.is 的 HTTPS 批量接口，Redis 对成功结果缓存 7 天、无数据结果缓存 30 分钟；只在管理员查看日志时查询，不增加订阅获取请求的外部调用。于实际项目目录 `/srv/projects/subscription-manager` 执行后端构建、前端类型检查、隔离 Node 容器中的真实公网 IP/内网 IP 查询与缓存核验、`docker compose build app web`、`docker compose up -d --no-deps app web`、`curl /health`、`docker compose ps`、`git diff --check`。用户提供的旧 NAS 路径 `/vol1/1000/docker/subscription_manager` 在当前机器不存在。
+- Docker/容器状态：本地 app、web 已重建并运行，subconverter 继续运行；公网容器没有更改。
+- API/界面状态：`GET /health` HTTP 200，MongoDB 与 Redis 均 connected；后端构建和前端类型检查通过。服务函数实测 `8.8.4.4` 返回“美国”且写入缓存，`192.168.1.1` 返回“内网地址”，非法 IP 不发外部请求。实际管理后台登录态下的日志页面尚待人工浏览器验收。
+- 下一步与阻点：刷新本地日志中心核对归属地展示；上线沿既有 app/web 发布流程。历史上真实 IP 修复前记录的 Cloudflare 边缘 IP 会显示边缘节点归属地。定位服务故障时日志仍可加载，归属地显示未知。
+
+## 2026-12-23 订阅获取三 IP 十分钟池
+
+- 当前目标与完成状态：已在本地实现订阅接口的 Redis IP 池。同一用户当前订阅 token 最多同时保留 3 个来源 IP；每个已准入 IP 自最后一次请求起单独保留 10 分钟。第 4 个 IP 的当次请求返回 HTTP 200 空订阅，原有 3 个 IP 不受影响；Clash/Mihomo 返回无节点的有效 YAML，sing-box 返回空节点配置，其余目标返回空正文。重置 token 后使用新池。尚未推送或部署公网。
+- 文件变更与关键命令：新增 `backend/src/lib/subscription-ip-pool.ts`，用 Redis sorted set 和原子 Lua 脚本清理各 IP 的过期时间、准入及续期；新增 `backend/test/subscription-ip-pool.mjs`；更新 `backend/src/routes/stage4.ts`、`frontend/src/pages/AdminLogsPage.vue` 和本文件。`npm` 在宿主机不存在，改在实际项目目录 `/srv/projects/subscription-manager` 调用 `node:20-alpine` 容器完成后端构建、前端类型检查；执行隔离 key 的 Redis 测试、`docker compose build app web`、`docker compose up -d --no-deps app web`、`curl /health`、`docker compose ps`、`git diff --check`。旧 AGENTS 路径 `/vol1/1000/docker/subscription_manager` 在本机不存在。
+- Docker/容器状态：本地 app 与 web 已重建并运行，subconverter 继续运行；隔离测试的一次性 Node 容器已自动退出。公网容器没有更改。
+- API/界面状态：后端和前端类型检查通过；Redis 测试验证 4 个并发 IP 仅准入 3 个、已准入 IP 续期、过期 IP 释放名额、重置 token 新池。`GET /health` 为 HTTP 200，MongoDB 和 Redis 均 connected。第 4 个 IP 的订阅响应分支已编译；未使用真实订阅 token 发起端到端请求，避免触碰真实用户的十分钟池。管理日志将该次请求标为失败并显示“订阅 IP 池已满，本次返回空订阅”。
+- 下一步与阻点：本地功能已生效，可用专用测试用户验证实际订阅格式。上线仍需按既有流程推送代码并部署 app/web，当前没有执行公网部署；真实 IP 的可信代理链须在网关端保持正确配置。
+
+## 2026-12-23 网关真实 IP 一键更新脚本
+
+- 当前目标与完成状态：已制作可在云服务器执行的配置更新脚本，目标为生产本地文件 `Caddyfile.prod` 与 `sites-prod/subscription-manager.caddy`。脚本自动备份、从 Cloudflare 官方地址拉取并校验 IPv4/IPv6 CIDR、最小化修改两处配置、验证并热重载 Caddy；任何失败恢复原文件。云端尚未运行该脚本，线上真实 IP 问题仍待部署与实际请求核验。
+- 文件变更与关键命令：新增 `scripts/apply-gateway-real-ip.sh`，更新 `docs/REAL_CLIENT_IP.md` 与本文件。在 `/srv/projects/subscription-manager` 执行 `bash -n`、隔离生产配置样例下的 `GATEWAY_DRY_RUN=1` 两次运行及幂等性校验、`docker run --rm --network none ... caddy validate`、模拟不存在网关容器导致验证失败的回滚检查、`git diff --check`；隔离样例文件已逐个删除，未使用破坏性清理命令。测试 `curl` 成功从 Cloudflare 官方地址获取 15 个 IPv4 和 7 个 IPv6 网段。
+- Docker/容器状态：只运行自动退出的隔离 Caddy 校验容器；模拟失败使用不存在的容器名，未触碰本地实际 `gateway-caddy`。无任何线上容器更新。
+- API/界面状态：隔离样例 `caddy validate` 为 `Valid configuration`；二次运行后两个配置文件哈希不变；模拟验证失败后两个配置文件哈希与初始一致。没有线上 API、订阅日志或浏览器测试。
+- 下一步与阻点：将脚本内容经可信方式交给服务器操作者在云端执行；云端路径、SSH 权限及其他站点配置需操作者确认。执行后检查新订阅日志中的 IP 是否等于实际公网出口 IP，并完成直连伪造标头测试。
+
+## 2026-12-23 线上 gateway-caddy 生产配置来源确认
+
+- 当前目标与完成状态：用户提供实际使用的《04 gateway-caddy 部署文件：初次构建与日常更新》；已确认线上主配置 `/opt/apps/gateway-caddy/repo/Caddyfile.prod` 和站点目录 `/opt/apps/gateway-caddy/repo/sites-prod/` 均是云端本地创建并写入 `.git/info/exclude` 的生产配置。此轮真实 IP 修改应在线上编辑并热重载；拉取任何当前主分支都不会自动更新这些文件。尚未实施线上更改。
+- 文件变更与关键命令：只更新 `docs/REAL_CLIENT_IP.md` 和本文件；在 `/srv/projects/subscription-manager` 读取用户附件及本地网关项目的 `.gitignore`、`git ls-files`、`git status`，确认本地网关主分支也没有 `Caddyfile.prod` 和 `sites-prod`。未改动网关项目、业务代码或云端文件。
+- Docker/容器状态：用户提供线上挂载映射：`Caddyfile.prod → /etc/caddy/Caddyfile`、`sites-prod → /etc/caddy/sites`；本轮未重启、重建或重载容器。
+- API/界面状态：本轮未测试 API 或界面，真实 IP 线上日志仍待配置应用后核对。
+- 下一步与阻点：在云端备份两个实际挂载文件，合并本项目 `deploy/caddy-real-ip/` 样板的可信代理及后端 `X-Forwarded-For` 设置，执行 `docker exec gateway-caddy caddy validate --config /etc/caddy/Caddyfile` 与 `caddy reload`；再用新订阅访问日志确认。当前无云端 SSH 权限，需服务器操作者执行。
+
+## 2026-12-23 本地 gateway-caddy 与线上配置来源核对（只读）
+
+- 当前目标与完成状态：已确认真实 IP 配置应应用到独立的线上 `gateway-caddy` 挂载文件；现有本地 `gateway-caddy` Git 主分支仍为本地 `:80` 站点，不是用户提供的线上 `sub.889100.xyz` 站点配置。重部署 `subscription-manager` 主分支不会修复网关 IP；直接以当前网关仓库主分支覆盖线上也不安全。
+- 文件变更与关键命令：只更新 `docs/TASK_STATE.md`。在当前工作副本执行只读 `ls`、`rg`、`docker inspect gateway-caddy --format ...`；在 `/srv/projects/gateway-caddy` 只读查看 `git status`、`git branch`、`git remote`、`git ls-files`、`git show origin/main`、`Caddyfile`、`sites/subscription-manager.caddy`、`compose.yaml`、`deploy.sh` 和说明文档。未修改网关项目、线上配置或业务代码。旧 `AGENTS.md` 中的 NAS 路径在本机不存在。
+- Docker/容器状态：本地 `gateway-caddy` 将 `/srv/projects/gateway-caddy/Caddyfile` 和 `/srv/projects/gateway-caddy/sites` 只读挂载至容器 `/etc/caddy/`；未重载、重启或重建任何容器。线上挂载来源仍未知。
+- API/界面状态：本轮未发出 API 请求或浏览器操作。之前准备的 Caddy 配置样板仍只在 `subscription-manager` 工作副本内，尚未进入网关仓库或线上运行文件。
+- 下一步与阻点：本次应在云端先查 `docker inspect gateway-caddy` 的挂载来源，再备份、合并真实 IP 配置、`caddy validate` 和 `caddy reload`。如以后改为网关仓库驱动部署，应先建立云端专用配置与端口映射并确认实际挂载来源；不能运行当前本地 `deploy.sh` 代替线上更新。本轮没有云端登录权限，无法代用户实施线上修改。
+
+## 2026-12-23 公网真实访客 IP 配置准备
+
+- 当前目标与完成状态：已为现有 `Cloudflare → gateway-caddy → Express` 链路准备项目内可审查的 Caddy 主配置及站点配置样板，并完成本地 Caddy 语法验证。公网网关仍未部署新配置，线上订阅日志中的 IP 尚未修正；本轮没有公网 SSH 权限，也遵循此前不推送公网的约定。
+- 文件变更与关键命令：新增 `deploy/caddy-real-ip/Caddyfile`、`deploy/caddy-real-ip/sub.889100.xyz.caddy`、`docs/REAL_CLIENT_IP.md`，并更新本文件。于当前项目工作副本 `/srv/projects/subscription-manager` 执行 `rg` / `sed` / `git status` 只读核对、`docker ps` 和 `docker exec gateway-caddy caddy version` 只读检查、本地 `docker run --rm --network none ... caddy validate`、`caddy adapt` 检查生成的反代配置、CIDR 格式检查和 `git diff --check`。旧 `AGENTS.md` 所述 NAS 目录 `/vol1/1000/docker/subscription_manager` 在当前机器不存在；按用户指定且先前一直使用的工作副本操作。
+- Docker/容器状态：仅启动自动退出的隔离 Caddy 校验容器；未重建、重启或修改本地业务容器及共享网关。当前本地 `gateway-caddy` 为 Caddy v2.11.4；公网容器版本尚待核对。
+- API/界面状态：`caddy validate` 显示 `Valid configuration`；`caddy adapt` 确认 22 个 Cloudflare IPv4/IPv6 CIDR、`client_ip_headers: CF-Connecting-IP`，且 `/api/*`、`/sub/*` 等后端反代以 `{http.vars.client_ip}` 覆盖 `X-Forwarded-For`。未请求订阅接口、未产生新订阅日志，未做公网真实 IP 或直连伪造标头验收。官方 IPv4/IPv6 范围已通过 Cloudflare 公布列表核对，尝试由 Python 直接拉取时收到 HTTP 403，因此以官方网页内容和本地 CIDR 解析验证为准。
+- 下一步与阻点：需在公网服务器确认 `gateway-caddy` 的配置挂载源及主/站点文件，备份后只合并样板中的必要设置，执行 `caddy validate`、`caddy reload`，再用已知公网出口 IP 和直连伪造标头测试新日志。公网网关文件及 SSH 权限不在本地项目内，本轮无法直接改变线上 IP 记录。现有按 `req.ip` 的限流将随真实 IP 修正改变聚合对象；用于封禁等安全决策前仍需认证 Cloudflare 到源站的连接。
+
 ## 2026-12-23 后台邮件与 Google 认证配置
 
 - 当前目标与完成状态：用户要求在管理后台“系统设置”中新增邮箱验证和 Google 授权配置，上线后可直接在后台改提供商参数，并要求删除 `.env` 中新增的相关配置代码。已完成本地实现和迁移：后台可开关两项服务、填写发件邮箱/Resend API Key 与 Google 客户端 ID/密钥；密钥加密存入现有 Mongo `system_state`，读取接口只返回已配置状态。原本本地 `.env` 中五个提供商字段已迁入数据库并删除；生产未推送、未部署。

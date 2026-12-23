@@ -8,6 +8,7 @@ import { getRuntimeSettings, updateRuntimeSettings } from "../lib/runtime-settin
 import { expireFixedActivationCodes } from "../services/activation-code-expiry.js";
 import { authProviderUpdateSchema, getAuthProviderSettingsView, updateAuthProviderSettings } from "../services/auth-provider-settings.js";
 import { safeHandler } from "../lib/async-route.js";
+import { getIpLocations } from "../lib/ip-location.js";
 
 const router = Router();
 const require = createRequire(import.meta.url);
@@ -272,6 +273,7 @@ router.get("/admin/logs/auth", requireAdmin, async (req, res) => {
     authLogsCol().countDocuments(filter),
     authLogsCol().find(filter).sort({ created_at: -1 }).skip(pageOffset(page, pageSize)).limit(pageSize).toArray()
   ]);
+  const ipLocations = await getIpLocations(docs.map((doc) => doc.ip));
   return res.json({
     total,
     page,
@@ -283,6 +285,7 @@ router.get("/admin/logs/auth", requireAdmin, async (req, res) => {
       success: doc.success,
       message: doc.message,
       ip: doc.ip,
+      ip_location: ipLocations.get(doc.ip) || null,
       created_at: doc.created_at
     }))
   });
@@ -346,6 +349,7 @@ router.get("/admin/logs/sub-access", requireAdmin, async (req, res) => {
     subAccessLogsCol().countDocuments(filter),
     subAccessLogsCol().find(filter).sort({ created_at: -1 }).skip(pageOffset(page, pageSize)).limit(pageSize).toArray()
   ]);
+  const ipLocations = await getIpLocations(docs.map((doc) => doc.ip));
   return res.json({
     total,
     page,
@@ -356,6 +360,7 @@ router.get("/admin/logs/sub-access", requireAdmin, async (req, res) => {
       token: maskLogToken(doc.token),
       target: doc.target,
       ip: doc.ip,
+      ip_location: ipLocations.get(doc.ip) || null,
       status_code: doc.status_code,
       success: doc.success,
       message: doc.message,

@@ -54,7 +54,7 @@
           <table class="table logs-table">
             <thead>
               <tr>
-                <th>时间</th><th>用户名</th><th>动作</th><th>结果</th><th>来源IP</th><th>消息</th>
+                <th>时间</th><th>用户名</th><th>动作</th><th>结果</th><th title="IP 归属地仅代表网络出口的大致位置">来源IP / 归属地</th><th>消息</th>
               </tr>
             </thead>
             <tbody>
@@ -63,7 +63,7 @@
                 <td>{{ r.username }}</td>
                 <td>{{ authActionLabel(r.action) }}</td>
                 <td><span class="status" :class="r.success ? 'is-ok' : 'is-bad'">{{ r.success ? '成功' : '失败' }}</span></td>
-                <td>{{ r.ip }}</td>
+                <td><span class="ip-address">{{ r.ip || '-' }}</span><span class="ip-location">{{ r.ip_location || '归属地未知' }}</span></td>
                 <td>{{ logMessageLabel(r.message) }}</td>
               </tr>
               <tr v-if="loadingAuth" class="empty-row"><td colspan="6">加载中...</td></tr>
@@ -100,7 +100,7 @@
           <table class="table logs-table">
             <thead>
               <tr>
-                <th>时间</th><th>用户名</th><th>token</th><th>目标</th><th>IP</th><th>状态码</th><th>响应时间</th><th>结果</th><th>消息</th>
+                <th>时间</th><th>用户名</th><th>token</th><th>目标</th><th title="IP 归属地仅代表网络出口的大致位置">IP / 归属地</th><th>状态码</th><th>响应时间</th><th>结果</th><th>消息</th>
               </tr>
             </thead>
             <tbody>
@@ -109,7 +109,7 @@
                 <td>{{ r.username || '-' }}</td>
                 <td class="mono">{{ maskToken(r.token) }}</td>
                 <td>{{ r.target }}</td>
-                <td>{{ r.ip }}</td>
+                <td><span class="ip-address">{{ r.ip || '-' }}</span><span class="ip-location">{{ r.ip_location || '归属地未知' }}</span></td>
                 <td>{{ r.status_code }}</td>
                 <td>{{ fmtDurationMs(r.response_time_ms) }}</td>
                 <td><span class="status" :class="r.success ? 'is-ok' : 'is-bad'">{{ r.success ? '成功' : '失败' }}</span></td>
@@ -140,9 +140,9 @@ import AdminLayout from '../components/admin/AdminLayout.vue';
 import { api, fmtDateOnly } from '../lib/api';
 
 type Tab = 'auth' | 'code' | 'sub';
-type AuthRow = { id: string; username: string; action: string; success: boolean; message: string; ip: string; created_at: string };
+type AuthRow = { id: string; username: string; action: string; success: boolean; message: string; ip: string; ip_location?: string | null; created_at: string };
 type CodeRow = { id: string; code: string; mode?: 'add_days' | 'fixed_expire_date' | string; duration_days?: number; fixedExpireDate?: string | null; oldExpireAt?: string | null; newExpireAt?: string | null; revokeReason?: string | null; status: 'used' | 'revoked' | string; used_by_username: string | null; used_at: string | null; revoked_at: string | null; note: string | null };
-type SubRow = { id: string; username: string | null; token: string; target: string; ip: string; status_code: number; success: boolean; message: string; response_time_ms?: number | null; created_at: string };
+type SubRow = { id: string; username: string | null; token: string; target: string; ip: string; ip_location?: string | null; status_code: number; success: boolean; message: string; response_time_ms?: number | null; created_at: string };
 type PaginatedResponse<T> = { items: T[]; total?: number; page?: number; pageSize?: number };
 
 const PAGE_SIZE = 10;
@@ -246,6 +246,7 @@ function logMessageLabel(message: string) {
     'login locked by rate limit': '登录失败次数过多，请稍后再试',
     'register ip limit exceeded': '注册过于频繁，请稍后再试',
     'username already exists': '用户名已存在',
+    'subscription ip pool full, empty payload returned': '订阅 IP 池已满，本次返回空订阅',
   };
   return labels[message] || message || '-';
 }
@@ -407,6 +408,8 @@ th {
 tbody tr:hover { background: #f3f7ff; }
 .empty-row td { text-align: center; color: #94a3b8; padding: 28px 8px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; }
+.ip-address { white-space: nowrap; }
+.ip-location { display: block; color: #64748b; font-size: 12px; white-space: nowrap; }
 .status { display: inline-block; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
 .status.is-ok { background: #ecfdf3; color: #15803d; }
 .status.is-bad { background: #fef2f2; color: #b91c1c; }

@@ -22,6 +22,7 @@ import {
 import { getNodeGroupTemplate, warmNodeGroupTemplate } from "../lib/subscription-template-cache.js";
 import { nodeGroupText } from "../services/node-groups.js";
 import { getCurrentSubVersion } from "../services/subscription-version.js";
+import { reserveSubscriptionIp } from "../lib/subscription-ip-pool.js";
 
 const router = Router();
 const MAX_SUB_ACCESS_LOGS = 1000;
@@ -357,6 +358,25 @@ router.get("/sub/:token", async (req, res) => {
       })
     );
   };
+
+  if (!await reserveSubscriptionIp(String(syncedUser._id), token, ip)) {
+    logAccessAfterResponse(res, {
+      userId: String(syncedUser._id),
+      username: syncedUser.username,
+      token,
+      target,
+      ip,
+      statusCode: 200,
+      success: false,
+      message: "subscription ip pool full, empty payload returned"
+    }, startedAt);
+    const response = responseHeaders(
+      res.status(200),
+      responseFilename(),
+      buildSubscriptionUserInfo(syncedUser)
+    );
+    return response.send(buildEmptySubscriptionContent(target));
+  }
 
   if (syncedUser.status === "disabled") {
     logAccessAfterResponse(res, {
