@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 认证功能分支首次推送
+
+- 当前目标与完成状态：`codex/auth-module` 已提交并首次推送到 GitHub，远端提交 `7eea23cf9191d685095a1939f68a6e6d9c9a8389`。本轮只推送分支代码，未在公网服务器切换分支、重建容器或修改数据库。
+- 文件变更与关键命令：提交订阅三 IP 十分钟池、日志 IP 归属地、网关真实 IP 配置样板及脚本等 11 个文件；本节记录推送结果。实际项目目录 `/srv/projects/subscription-manager` 执行 `git diff --check`、`bash -n scripts/apply-gateway-real-ip.sh`、Docker Node 容器中的 `npm run build` 与 `npm run typecheck`、`git commit`、通过 GitHub SSH 443 的 `git push -u origin codex/auth-module`。旧 NAS 路径 `/vol1/1000/docker/subscription_manager` 在当前机器不存在。
+- Docker/容器状态：本地 `app`、`web`、`subconverter` 均处于运行状态；本轮仅使用自动退出的 Node 构建容器，未重建本地或公网服务容器。
+- API/界面状态：后端构建和前端类型检查通过，静态差异检查通过。本轮未进行新的 API 或浏览器测试；订阅 IP 池隔离 Redis 测试、日志定位服务及本地健康检查的结果见下方对应任务记录。公网 API 和界面尚未部署或验收。
+- 下一步与阻点：部署前在云端确认 `APP_BASE_URL` 与 `SESSION_COOKIE_SECURE=true`，备份现有数据，随后从 `origin/codex/auth-module` 构建并更新 `app`、`web`。云端目前仍是 `master` 的 `7484f7c`；若需回滚应用代码，可切回该提交重建容器，但新增 Google 专属账户的数据不会随代码回滚。
+
 ## 2026-12-23 日志 IP 归属地展示
 
 - 当前目标与完成状态：已在本地为管理后台的登录日志和订阅访问日志增加 IP 归属地显示；公网 IP 由服务端批量查询，旧日志也可展示，内网 IP 显示“内网地址”，查询无结果显示“归属地未知”。归属地是网络出口的大致位置，不代表用户设备的精确位置。尚未推送或部署公网。
