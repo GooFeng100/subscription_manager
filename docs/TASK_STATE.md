@@ -12506,7 +12506,7 @@
 ### 当前目标与完成状态
 
 - 已完成公网可访问性与代理链外部核对：截图中出现的 `141.101.*`、`104.23.*`、`172.70.*`、`172.71.*`、`162.158.*`、`108.162.*` 均属于 Cloudflare 官方 IPv4 网段；这些不是可用于判断设备数量的原始访客 IP。
-- 公网响应确认 `Cloudflare → Caddy → Express` 链路。代码中 Express 设置 `trust proxy = 1` 且订阅日志写入 `req.ip`；该设置与截图记录 Cloudflare 地址一致。云端实际 Caddyfile、请求的 `X-Forwarded-For` / `CF-Connecting-IP` 尚未直接读取，因此尚不能确认具体转发细节或真实访客 IP。
+- 公网响应确认 `Cloudflare → Caddy → Express` 链路。用户提供的云端 Caddy 主配置只设置 `protocols h1 h2` 并导入 `/etc/caddy/sites/*.caddy`；`sub.889100.xyz` 站点对 `/api/*`、`/sub/*`、`/config`、`/health` 直接 `reverse_proxy @backend app:3000`，未设置 `trusted_proxies` 或显式转发真实访客 IP。Caddy 默认不信任前置代理传入的 `X-Forwarded-*`，Express 又设置 `trust proxy = 1`，订阅日志写入 `req.ip`；因此截图记录 Cloudflare 节点 IP 的原因已经明确。云端实际请求的原始标头仍未抓取。
 
 ### 文件改动与关键命令
 
@@ -12514,7 +12514,7 @@
 - 在 `/srv/projects/subscription-manager` 执行只读 `rg` / `sed` / `getent ahostsv4`，核对源码和部署说明。
 - `curl -sS -D - -o /dev/null --max-time 10 https://sub.889100.xyz/health`；同法请求 `/config`。
 - 用 `ssh -o BatchMode=yes -o ConnectTimeout=5` 尝试 `root@45.62.112.156` 与 `root@100.93.45.97` 的只读 `hostname`；前者连接被关闭，后者拒绝身份验证。
-- 对照 Cloudflare 官方 IPv4 列表、HTTP 请求标头文档及 Express `trust proxy` 官方说明。
+- 用户在云服务器通过只读 `docker ps`、`docker exec gateway-caddy sed ...` 核对主配置，并提供 `sub.889100.xyz` 站点配置；对照 Cloudflare 官方 IPv4 列表、Caddy 转发头默认行为及 Express `trust proxy` 官方说明。
 
 ### Docker / API 状态
 
@@ -12524,5 +12524,5 @@
 
 ### 下一步与阻碍
 
-- 若需确认真实访客 IP 的具体丢失位置，需要只读查看云端 `/opt/apps/subscription-manager/caddy/Caddyfile`、Caddy/应用接收到的可信代理标头，或取得可用 SSH 只读访问。
-- 当前不能根据截图中的 Cloudflare 节点 IP 判断账号是否共享；不要直接据此设定设备锁定策略。
+- 若需记录真实访客 IP，应在云端 Caddy 仅信任 Cloudflare 官方来源网段，读取可信的 `CF-Connecting-IP`，并明确向应用传递已校验的客户端地址；改动前需在隔离环境验证 `req.ip` 与直连伪造标头的行为。本轮不修改云端配置。
+- 当前不能根据截图中的 Cloudflare 节点 IP 判断账号是否共享；现有按 `req.ip` 的订阅限流也按 Cloudflare 节点聚合，不能当作准确的逐访客限制。
