@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 Funnel 授权后回调地址确认
+
+- 当前目标与完成状态：用户已在 Tailscale 管理页启用 Funnel，并询问 Google 回调地址。代码确认公网测试应填 `https://gfubuntu.tail206384.ts.net/api/auth/google/callback`；当前 `.env` 仍为 `http://localhost:8084`，故现在运行中的应用仍使用 `http://localhost:8084/api/auth/google/callback`。公网入口尚未启动。
+- 文件变更与关键命令：仅更新本任务状态；在 `/srv/projects/subscription-manager` 执行 `tailscale funnel status`、`tailscale funnel --bg 8084`、`sudo -n tailscale funnel --bg 8084`，并检查非敏感环境变量与回调构造代码。普通用户收到 `Access denied: serve config denied`，`sudo -n` 收到 `interactive authentication is required`。未读取或输出 Google 凭据。
+- Docker/容器状态：本轮未重建或重启容器；app/web/subconverter 保持原本运行状态。Tailscale `funnel status` 仍为 `No serve config`。
+- API/界面状态：代码生成回调采用 `APP_BASE_URL` 的 origin 加 `/api/auth/google/callback`。本轮未进行真实公网 API/界面测试，因为 Funnel 尚未启动。
+- 下一步与阻点：用户需在该 Ubuntu 虚拟机项目目录执行 `sudo tailscale funnel --bg 8084` 并输入本机 sudo 密码；随后验证公网 HTTPS 入口，切换本地 `.env` 的 `APP_BASE_URL` 和 `SESSION_COOKIE_SECURE`，重建 web/重启 app，Google Cloud 添加精确 HTTPS 回调，再测试授权及退出。
+
 ## 2026-12-23 Google 任意联网设备测试入口准备
 
 - 当前目标与完成状态：用户选择让任意联网设备可访问本地开发站，以便重新测试 Google 授权。已选定本机 Tailscale Funnel 的固定 HTTPS 主机名 `gfubuntu.tail206384.ts.net` 作为候选入口，但 Tailscale CLI 返回“Funnel is not enabled on your tailnet”，需要账号管理员先在 `https://login.tailscale.com/f/funnel?node=nDSyKxERkf11CNTRL` 启用。入口尚未开放，Google Console 回调及本地 `.env` 尚未切换，真实跨网络授权未完成。
