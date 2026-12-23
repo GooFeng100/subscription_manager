@@ -12500,3 +12500,29 @@
 
 - 在本地浏览器刷新系统设置页，确认只显示一个保存按钮，并用一次点击保存两组配置。
 - 无部署阻碍；公网服务器尚未推送或部署本轮代码。
+
+## 2026-12-23 公网订阅访问日志 IP 核对（只读）
+
+### 当前目标与完成状态
+
+- 已完成公网可访问性与代理链外部核对：截图中出现的 `141.101.*`、`104.23.*`、`172.70.*`、`172.71.*`、`162.158.*`、`108.162.*` 均属于 Cloudflare 官方 IPv4 网段；这些不是可用于判断设备数量的原始访客 IP。
+- 公网响应确认 `Cloudflare → Caddy → Express` 链路。代码中 Express 设置 `trust proxy = 1` 且订阅日志写入 `req.ip`；该设置与截图记录 Cloudflare 地址一致。云端实际 Caddyfile、请求的 `X-Forwarded-For` / `CF-Connecting-IP` 尚未直接读取，因此尚不能确认具体转发细节或真实访客 IP。
+
+### 文件改动与关键命令
+
+- 仅更新 `docs/TASK_STATE.md`；未改代码、数据库或部署配置。
+- 在 `/srv/projects/subscription-manager` 执行只读 `rg` / `sed` / `getent ahostsv4`，核对源码和部署说明。
+- `curl -sS -D - -o /dev/null --max-time 10 https://sub.889100.xyz/health`；同法请求 `/config`。
+- 用 `ssh -o BatchMode=yes -o ConnectTimeout=5` 尝试 `root@45.62.112.156` 与 `root@100.93.45.97` 的只读 `hostname`；前者连接被关闭，后者拒绝身份验证。
+- 对照 Cloudflare 官方 IPv4 列表、HTTP 请求标头文档及 Express `trust proxy` 官方说明。
+
+### Docker / API 状态
+
+- 本轮未访问、重建或重启本地/云端容器；云端 Docker 状态无法直接确认。
+- 公网 `/health` 和 `/config` 均返回 HTTP 200，标头含 `server: cloudflare`、`via: 1.1 Caddy`、`x-powered-by: Express`。两次请求的 `cf-ray` 分别落在 BUD 与 HKG，说明 Cloudflare 边缘节点会变化。
+- 未请求 `/sub/:token`，未写入订阅访问日志，也未调用管理接口。
+
+### 下一步与阻碍
+
+- 若需确认真实访客 IP 的具体丢失位置，需要只读查看云端 `/opt/apps/subscription-manager/caddy/Caddyfile`、Caddy/应用接收到的可信代理标头，或取得可用 SSH 只读访问。
+- 当前不能根据截图中的 Cloudflare 节点 IP 判断账号是否共享；不要直接据此设定设备锁定策略。
