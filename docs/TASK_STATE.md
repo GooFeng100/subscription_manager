@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 公网部署后健康检查 502 核验
+
+- 当前目标与完成状态：用户截图显示公网云端 `app`、`web` 镜像构建成功且容器启动，但启动完成同一秒的 `curl` 返回 HTTP 502。约一分钟后从本地开发机通过公网域名重新请求 `/health`，已返回 HTTP 200，MongoDB 与 Redis 均 connected。判断首次 502 与应用启动就绪时间有关；尚未获得云端容器日志，不能排除其他短暂原因。
+- 文件变更与关键命令：仅更新本任务状态。在实际项目目录 `/srv/projects/subscription-manager` 查看 `backend/src/index.ts`，确认应用在 MongoDB 连接、索引检查、默认数据检查和 Redis ping 完成后才监听端口；执行 `curl -sS -i --connect-timeout 5 --max-time 10 https://sub.889100.xyz/health`，并检查 `/config`、`/login` HTTP 状态。旧 NAS 路径 `/vol1/1000/docker/subscription_manager` 在当前机器不存在。
+- Docker/容器状态：截图显示公网 `subscription-manager-app` 与 `subscription-manager-web` 已启动；本轮没有登录云端，也未重建或重启容器。截图中的 orphan 警告涉及共享 MongoDB、Redis、Caddy，不应运行 `--remove-orphans`。
+- API/界面状态：公网 `/health` HTTP 200，响应显示 MongoDB 与 Redis connected；`/config` HTTP 200。命令行访问 `/login` 得到 Cloudflare challenge 的 HTTP 403，不能代表浏览器登录页故障；尚未进行浏览器登录、Google 回调、发信或订阅验收。
+- 下一步与阻点：用户可在浏览器验证登录页，并在云端确认 `git rev-parse --short HEAD`、容器状态及启动日志。若再次持续出现 502，再检查 app 启动错误和 Caddy 到 `app:3000` 的连接。部署脚本健康检查宜在启动后重试，不能以启动同一秒的单次结果判断发布失败。
+
 ## 2026-12-23 认证功能分支首次推送
 
 - 当前目标与完成状态：`codex/auth-module` 已提交并首次推送到 GitHub，首次推送的功能提交为 `7eea23cf9191d685095a1939f68a6e6d9c9a8389`，其后补充了本节任务状态记录。本轮只推送分支代码，未在公网服务器切换分支、重建容器或修改数据库。
