@@ -173,10 +173,6 @@
           <small>将此地址完整填写到 Google Cloud 的 Web OAuth 客户端。</small>
         </label>
       </div>
-      <div class="auth-actions">
-        <span class="msg" :class="{ ok: authMsgType === 'ok', bad: authMsgType === 'bad' }">{{ authMsg }}</span>
-        <button type="button" class="primary" :disabled="authSaving" @click="saveAuth">{{ authSaving ? '保存中...' : '保存邮箱与 Google 配置' }}</button>
-      </div>
     </section>
 
     <section class="panel">
@@ -207,8 +203,8 @@
 
     <div class="foot-actions">
       <p class="msg" :class="{ ok: msgType === 'ok', bad: msgType === 'bad' }">{{ msg }}</p>
-      <button type="button" @click="load">重新加载</button>
-      <button type="button" class="primary" @click="save">保存设置</button>
+      <button type="button" :disabled="loading || saving" @click="load">{{ loading ? '加载中...' : '重新加载' }}</button>
+      <button type="button" class="primary" :disabled="loading || saving || !loaded" @click="save">{{ saving ? '保存中...' : '保存设置' }}</button>
     </div>
   </AdminLayout>
 </template>
@@ -279,9 +275,9 @@ const authForm = reactive<AuthSettings & { resendApiKey: string; googleClientSec
   googleClientSecret: '',
   googleRedirectUri: ''
 });
-const authSaving = ref(false);
-const authMsg = ref('');
-const authMsgType = ref<'ok' | 'bad' | ''>('');
+const saving = ref(false);
+const loading = ref(false);
+const loaded = ref(false);
 
 const targetOptions = [
   { value: 'clash', label: 'Clash' },
@@ -309,9 +305,16 @@ function assignForm(v: Partial<Settings>) {
 }
 
 async function load() {
+  if (loading.value || saving.value) return;
+  loading.value = true;
   try {
-    const data = await api<Partial<Settings>>('/api/admin/settings');
-    assignForm(data);
+    const [settings, authSettings] = await Promise.all([
+      api<Partial<Settings>>('/api/admin/settings'),
+      api<AuthSettings>('/api/admin/auth-providers')
+    ]);
+    assignForm(settings);
+    Object.assign(authForm, authSettings, { resendApiKey: '', googleClientSecret: '' });
+    loaded.value = true;
     msg.value = '已加载最新设置';
     msgType.value = 'ok';
     error.value = '';
@@ -319,64 +322,37 @@ async function load() {
     error.value = `读取设置失败：${(e as Error).message}`;
     msg.value = '已保留本地编辑值';
     msgType.value = 'bad';
+  } finally {
+    loading.value = false;
   }
 }
 
-async function loadAuth() {
-  try {
-    const data = await api<AuthSettings>('/api/admin/auth-providers');
-    Object.assign(authForm, data, { resendApiKey: '', googleClientSecret: '' });
-    authMsg.value = '';
-    authMsgType.value = '';
-  } catch (e) {
-    authMsg.value = `读取认证配置失败：${(e as Error).message}`;
-    authMsgType.value = 'bad';
-  }
-}
-
-async function saveAuth() {
-  if (authSaving.value) return;
+function validateAuthForm() {
   if (authForm.emailEnabled && (!/^\S+@[^\s@]+\.[^\s@]+$/.test(authForm.emailFrom) || (!authForm.hasResendApiKey && !authForm.resendApiKey.trim()))) {
-    authMsg.value = '请填写有效发件邮箱和 Resend API Key';
-    authMsgType.value = 'bad';
-    return;
+    return '请填写有效发件邮箱和 Resend API Key';
   }
   if (authForm.googleEnabled && (!authForm.googleClientId.trim() || (!authForm.hasGoogleClientSecret && !authForm.googleClientSecret.trim()))) {
-    authMsg.value = '请填写 Google 客户端 ID 和密钥';
-    authMsgType.value = 'bad';
-    return;
+    return '请填写 Google 客户端 ID 和密钥';
   }
-  authSaving.value = true;
-  try {
-    const result = await api<{ message: string; settings: AuthSettings }>('/api/admin/auth-providers', {
-      method: 'PUT',
-      body: JSON.stringify({
-        emailEnabled: authForm.emailEnabled,
-        emailFrom: authForm.emailFrom.trim(),
-        resendApiKey: authForm.resendApiKey.trim(),
-        googleEnabled: authForm.googleEnabled,
-        googleClientId: authForm.googleClientId.trim(),
-        googleClientSecret: authForm.googleClientSecret.trim()
-      })
-    });
-    Object.assign(authForm, result.settings, { resendApiKey: '', googleClientSecret: '' });
-    authMsg.value = result.message || '认证配置已保存';
-    authMsgType.value = 'ok';
-  } catch (e) {
-    authMsg.value = `保存失败：${(e as Error).message}`;
-    authMsgType.value = 'bad';
-  } finally {
-    authSaving.value = false;
-  }
+  return '';
 }
 
 async function save() {
+  if (saving.value || loading.value || !loaded.value) return;
+  if (!validateForm()) {
+    msg.value = '请先修正输入项后再保存';
+    msgType.value = 'bad';
+    return;
+  }
+  const authError = validateAuthForm();
+  if (authError) {
+    msg.value = authError;
+    msgType.value = 'bad';
+    return;
+  }
+  saving.value = true;
+  let settingsSaved = false;
   try {
-    if (!validateForm()) {
-      msg.value = '请先修正输入项后再保存';
-      msgType.value = 'bad';
-      return;
-    }
     const payload: Settings = {
       registration_enabled: !!form.registration_enabled,
       converter_backend_url: form.use_custom_converter_backend_url
@@ -402,13 +378,30 @@ async function save() {
       method: 'PUT',
       body: JSON.stringify(payload)
     });
+    settingsSaved = true;
     if (res.settings) assignForm(res.settings);
-    msg.value = res.message || '保存成功';
+    const authResult = await api<{ message: string; settings: AuthSettings }>('/api/admin/auth-providers', {
+      method: 'PUT',
+      body: JSON.stringify({
+        emailEnabled: authForm.emailEnabled,
+        emailFrom: authForm.emailFrom.trim(),
+        resendApiKey: authForm.resendApiKey.trim(),
+        googleEnabled: authForm.googleEnabled,
+        googleClientId: authForm.googleClientId.trim(),
+        googleClientSecret: authForm.googleClientSecret.trim()
+      })
+    });
+    Object.assign(authForm, authResult.settings, { resendApiKey: '', googleClientSecret: '' });
+    msg.value = '所有设置已保存';
     msgType.value = 'ok';
     error.value = '';
   } catch (e) {
-    msg.value = `保存失败：${(e as Error).message}`;
+    msg.value = settingsSaved
+      ? `其他设置已保存；邮箱与 Google 配置保存失败：${(e as Error).message}`
+      : `保存设置失败：${(e as Error).message}`;
     msgType.value = 'bad';
+  } finally {
+    saving.value = false;
   }
 }
 
@@ -508,9 +501,7 @@ function validateForm() {
   return Object.keys(fieldError).length === 0;
 }
 
-onMounted(async () => {
-  await Promise.all([load(), loadAuth()]);
-});
+onMounted(() => { void load(); });
 </script>
 
 <style scoped>
@@ -588,10 +579,7 @@ h1 { margin: 0; color: #0f172a; }
 .foot-actions button:hover { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; }
 .foot-actions .primary { border-color: #1d4ed8; background: #2563eb; color: #fff; }
 .foot-actions .primary:hover { background: #1d4ed8; color: #fff; }
-.auth-actions { display: flex; align-items: center; gap: 12px; padding: 0 14px 14px; }
-.auth-actions .msg { margin-right: auto; }
-.auth-actions button { border: 1px solid #1d4ed8; background: #2563eb; color: #fff; border-radius: 8px; padding: 8px 12px; min-height: 40px; cursor: pointer; }
-.auth-actions button:disabled { opacity: .65; cursor: wait; }
+.foot-actions button:disabled { opacity: .65; cursor: wait; }
 
 @media (max-width: 980px) {
   .form-grid { grid-template-columns: 1fr; }
@@ -599,7 +587,5 @@ h1 { margin: 0; color: #0f172a; }
   .foot-actions button { flex: 1 1 auto; min-width: 96px; }
   .proxy-test-row { grid-template-columns: 1fr; }
   .proxy-test-btn { width: 100%; }
-  .auth-actions { flex-wrap: wrap; }
-  .auth-actions button { width: 100%; }
 }
 </style>

@@ -12473,3 +12473,30 @@
 ## Next Step
 
 - 推送本轮变更；云端重新部署 master 后，注册页不再显示 Turnstile 组件。
+
+## 2026-12-23 系统设置页合并保存入口
+
+### 当前目标与完成状态
+
+- 已完成：系统设置页只保留底部“保存设置”按钮，一次提交常规设置及邮箱 / Google 配置。
+- 提交前同时校验两组表单；保存时禁止重复点击。若常规设置成功而认证配置失败，页面明确提示部分保存结果并保留认证配置输入，方便重试。
+- “重新加载”现在同时读取两组配置；首次读取未成功前不允许保存，避免以默认值覆盖认证配置。
+
+### 文件改动与关键命令
+
+- `frontend/src/pages/AdminSettingsPage.vue`：移除认证配置区单独保存按钮与状态；统一加载、校验、保存和状态反馈。
+- `docker compose build web`：完成 Vue 类型检查与 Vite 构建。
+- `docker compose up -d --no-deps web`：仅更新本地网页容器。
+- `docker exec subscription-manager-web wget -qO- http://127.0.0.1/`：确认新构建页面可由容器提供。
+- `docker compose ps --status running`、`git diff --check`：通过。
+
+### Docker / API 状态
+
+- 本地 `app`、`web`、`subconverter` 均为运行中；本轮未改后端及 API 协议。
+- 页面仍调用原有 `PUT /api/admin/settings` 与 `PUT /api/admin/auth-providers` 两个接口，依次保存；接口不支持跨接口事务，部分成功时页面会明确显示。
+- 未做浏览器端点击验收；前端类型检查、构建与网页容器响应通过。
+
+### 下一步与阻碍
+
+- 在本地浏览器刷新系统设置页，确认只显示一个保存按钮，并用一次点击保存两组配置。
+- 无部署阻碍；公网服务器尚未推送或部署本轮代码。
