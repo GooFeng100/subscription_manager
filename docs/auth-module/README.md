@@ -19,7 +19,7 @@
 
 ## 运行配置
 
-当前仅在 `/srv/projects/subscription-manager` 的本地开发环境运行和验证，尚未推送到公网服务器。Resend 邮件已在本地配置并验证真实收件，Google 凭据已配置且用户通过 SSH 隧道完成真实 Google 授权登录。新注册要求用户名、邮箱、密码和六位邮箱验证码；旧用户继续可用用户名和原密码登录。
+截至 2026-12-23，认证模块在 `/srv/projects/subscription-manager` 的本地开发环境运行和验证，尚未部署到公网服务器。Resend 邮件已在本地配置并验证真实收件，Google 凭据已配置且用户通过 SSH 隧道完成真实 Google 授权登录。当前仅准备既有公网服务器和域名的生产配置，不推送代码或启用 Funnel 等额外入口。新注册要求用户名、邮箱、密码和六位邮箱验证码；旧用户继续可用用户名和原密码登录。
 
 登录、注册和用户端页面已沿用现有卡片布局整合新功能：登录页共用“用户名或邮箱”输入框，输入邮箱后才显示密码/验证码选择；表单外只保留带 Google 彩色图标的额外登录入口，注册页没有额外 Google 按钮。服务未配置时对应入口显示“待启用”且无法提交。注册按钮允许点击检查未满足的要求，并显示首个具体问题、聚焦对应输入框；提交过程中禁用以防重复注册。账号安全页集中展示邮箱、Google、修改密码和登录设备；已有账号可输入密码后使用 Google 授权绑定，Google 新用户无需当前密码即可凭邮箱验证码绑定邮箱。未绑定邮箱时只显示“绑定”，点击后才展开验证表单；绑定后只显示“解除绑定”，点击后出现二次确认提示，确认后解除绑定。Google 新用户绑定邮箱后，可在找回密码页凭验证码设置本站密码。登录、注册、绑定、找回密码的发信结果与错误均显示在验证码控件附近；发送中禁用按钮，成功后显示 1 分钟重发倒计时。订阅控制台提供账号安全入口；原 `/password` 地址跳转到账户安全页。
 
@@ -43,7 +43,7 @@
 
 ## 数据与发布
 
-启动时 `ensureIndexes()` 在新增 `user_identities` 上创建 `(provider,provider_subject)` 唯一索引、`(user_id,provider)` 条件唯一索引。无需重建或导入 `users`，也不修改现有订阅 token。2026-12-23 已备份本地 Mongo/Redis 至项目内忽略目录 `backups/auth-20261223/`，重建本地 app/web 并完成局域网验证；原有 13 名用户的订阅字段摘要与真实 SS 订阅响应摘要部署前后一致。按用户确认的流程，继续在本地开发和验证，全部开发完成后才推送到公网服务器；届时再验收真实邮件送达、Google 回调、HTTPS Cookie、Turnstile 与反向代理 Origin。公网域名目前保持旧版，符合此流程。
+启动时 `ensureIndexes()` 在新增 `user_identities` 上创建 `(provider,provider_subject)` 唯一索引、`(user_id,provider)` 条件唯一索引。无需重建或导入 `users`，也不修改现有订阅 token。2026-12-23 已备份本地 Mongo/Redis 至项目内忽略目录 `backups/auth-20261223/`，重建本地 app/web 并完成局域网验证；原有 13 名用户的订阅字段摘要与真实 SS 订阅响应摘要部署前后一致。未来公网部署使用现有 `https://sub.889100.xyz` 和云端外层 Compose；发布前备份云端数据库与外层配置，并在云端 `.env.prod` 配置邮件、Google 凭据及 `SESSION_COOKIE_SECURE=true`，在 Google Cloud 登记 `https://sub.889100.xyz/api/auth/google/callback`。部署后验收真实邮件送达、Google 回调、HTTPS Cookie 与退出，以及反向代理 Origin；不启用本地 Funnel。
 
 ## 本地验证
 

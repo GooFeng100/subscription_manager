@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 仅准备既有公网服务器的生产配置
+
+- 当前目标与完成状态：用户澄清“先不用推送，只是以公网方式配置代码”；当前只准备现有公网域名 `sub.889100.xyz` 的生产配置，不部署、不推送、不启用 Funnel 或额外功能。已确认当前公网 `/config` 仅返回旧版 `appBaseUrl`、`nodeEnv`，新模块未上线；本地 app/web 镜像构建通过。生产配置模板已补齐邮件、Google 和 HTTPS 回调项，实际私钥保持空白，仅供未来部署时填到云端私有 `.env.prod`。
+- 文件变更与关键命令：更新 `.env.production.example`、`docs/auth-module/README.md` 和本任务状态，明确现有域名及 Google 精确回调，保留本地 `.env` 的 localhost 测试设置。于 `/srv/projects/subscription-manager` 执行 `git status`、`git ls-remote`（GitHub SSH 443 已验证可认证）、本地 `docker compose build app web`、公网 `/health` `/config` 只读请求、本地 `/health` `/config` 和 Google 授权入口只读检查、生产模板断言、`tailscale ping vps-los`、SSH 只读连接探测。主机无 `npm`，Docker 构建内的后端和前端编译均通过。SSH 探测显示当前开发机无云端登录权限，但这不妨碍本轮仅准备配置。
+- Docker/容器状态：只重建了本机 app/web 镜像用于检查，未重启本地或公网服务，未触碰公网数据库。原有生产公网 `/health` 返回 HTTP 200。
+- API/界面状态：公网 `/config` 仅含旧版两个字段，表明新认证入口未上线；本轮未执行公网写入或登录测试。本地 `/health` 返回正常；本地 `/config` 因后台 `site_domain` 设置显示生产域名，但 Google 授权入口仍实际生成 `http://localhost:8084/api/auth/google/callback`，本地测试未切换。生产模板断言通过，正式回调为 `https://sub.889100.xyz/api/auth/google/callback`，将来上线时须在 Google Cloud 登记并在云端 `.env.prod` 配置真实 Google 和邮件参数。
+- 下一步与阻点：本轮不执行发布，无当前阻点。将来用户要求真正上线时，再取得云端部署路径，备份生产数据/外层配置，将真实邮件/Google 密钥写入云端私有 `.env.prod`，在 Google Cloud 登记回调，发布并验收 `/health`、`/config`、邮件、Google 登录和退出。无需启用本地 Funnel。
+
 ## 2026-12-23 Funnel 授权后回调地址确认
 
 - 当前目标与完成状态：用户已在 Tailscale 管理页启用 Funnel，并询问 Google 回调地址。代码确认公网测试应填 `https://gfubuntu.tail206384.ts.net/api/auth/google/callback`；当前 `.env` 仍为 `http://localhost:8084`，故现在运行中的应用仍使用 `http://localhost:8084/api/auth/google/callback`。公网入口尚未启动。
