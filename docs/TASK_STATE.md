@@ -2,7 +2,7 @@
 
 ## 2026-12-23 认证功能分支首次推送
 
-- 当前目标与完成状态：`codex/auth-module` 已提交并首次推送到 GitHub，远端提交 `7eea23cf9191d685095a1939f68a6e6d9c9a8389`。本轮只推送分支代码，未在公网服务器切换分支、重建容器或修改数据库。
+- 当前目标与完成状态：`codex/auth-module` 已提交并首次推送到 GitHub，首次推送的功能提交为 `7eea23cf9191d685095a1939f68a6e6d9c9a8389`，其后补充了本节任务状态记录。本轮只推送分支代码，未在公网服务器切换分支、重建容器或修改数据库。
 - 文件变更与关键命令：提交订阅三 IP 十分钟池、日志 IP 归属地、网关真实 IP 配置样板及脚本等 11 个文件；本节记录推送结果。实际项目目录 `/srv/projects/subscription-manager` 执行 `git diff --check`、`bash -n scripts/apply-gateway-real-ip.sh`、Docker Node 容器中的 `npm run build` 与 `npm run typecheck`、`git commit`、通过 GitHub SSH 443 的 `git push -u origin codex/auth-module`。旧 NAS 路径 `/vol1/1000/docker/subscription_manager` 在当前机器不存在。
 - Docker/容器状态：本地 `app`、`web`、`subconverter` 均处于运行状态；本轮仅使用自动退出的 Node 构建容器，未重建本地或公网服务容器。
 - API/界面状态：后端构建和前端类型检查通过，静态差异检查通过。本轮未进行新的 API 或浏览器测试；订阅 IP 池隔离 Redis 测试、日志定位服务及本地健康检查的结果见下方对应任务记录。公网 API 和界面尚未部署或验收。
