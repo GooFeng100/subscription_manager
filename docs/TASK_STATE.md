@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 订阅 Token 多 IP 限制后台配置
+
+- 当前目标与完成状态：已将固定的同 Token 最多 3 个 IP、各保留 10 分钟改为系统设置中的两个可编辑参数；默认值保持 3 个 IP 和 10 分钟。允许范围为 1~20 个 IP、1~1440 分钟，保存后后续订阅请求按新值判断。超过限制仍返回 HTTP 200 空订阅。云端尚未部署本变更。
+- 文件变更与关键命令：修改 `backend/src/lib/runtime-settings.ts`、`backend/src/routes/stage7.ts`、`backend/src/routes/stage4.ts`、`backend/src/lib/subscription-ip-pool.ts`、`backend/test/subscription-ip-pool.mjs`、`frontend/src/pages/AdminSettingsPage.vue` 和本文件。Redis 池 v2 记录各 IP 最后请求时间，首次访问时原子读取并迁移尚未过期的 v1 池，避免升级时直接放开已占用名额；旧 v1 键随后自然过期。实际项目目录 `/srv/projects/subscription-manager` 执行 Docker Node 容器中的后端构建、前端类型检查、隔离键 Redis 测试及 `git diff --check`，均通过；旧 NAS 路径 `/vol1/1000/docker/subscription_manager` 在当前机器不存在。
+- Docker/容器状态：本轮仅运行自动退出的 Node 测试容器，使用本地 `shared-redis` 的随机隔离键并在测试结束清理；未重建或重启本地及云端 app/web。
+- API/界面状态：前后端类型检查通过；Redis 测试覆盖并发最多准入、降低 IP 数量、缩短保留窗口、已准入 IP 续期、Token 更换新池与 v1 池迁移。尚未通过管理员浏览器实际保存设置或用真实订阅 Token 验证，避免改动现有用户的限制池。
+- 下一步与阻点：云端拉取包含此变更的 `codex/auth-module`，重建 app/web；在系统设置中调整两个参数并用专用测试 Token 验收。无需修改 `.env` 或迁移 MongoDB 数据。
+
 ## 2026-12-23 订阅日志节点组名称动态展示
 
 - 当前目标与完成状态：已在本地修改订阅访问日志展示，将 `group=<节点组 ID>` 显示为当前节点组名称；节点组改名后旧日志刷新即可显示新名称，已删除的节点组显示“未知节点组”。MongoDB 日志原始消息保留 ID 供追溯。待云端重建 app/web 后生效。

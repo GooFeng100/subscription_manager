@@ -42,6 +42,16 @@
           <small v-if="fieldError.sub_rate_limit_per_minute" class="error-text">{{ fieldError.sub_rate_limit_per_minute }}</small>
           <small>限制单用户/单 token 的订阅接口访问频率，避免高频刷新。</small>
         </label>
+        <label><span class="label-title">同一 Token 最多 IP 数 <em class="req">*</em></span>
+          <input id="settings-sub-ip-limit" name="settingsSubIpLimit" v-model.number="form.sub_ip_limit" type="number" min="1" max="20" step="1" :class="{ 'is-error': !!fieldError.sub_ip_limit }" @focus="clearFieldError('sub_ip_limit')" />
+          <small v-if="fieldError.sub_ip_limit" class="error-text">{{ fieldError.sub_ip_limit }}</small>
+          <small>同一订阅 Token 在保留时长内允许的不同来源 IP 数；超出后本次返回空订阅。</small>
+        </label>
+        <label><span class="label-title">IP 保留时长（分钟） <em class="req">*</em></span>
+          <input id="settings-sub-ip-window-minutes" name="settingsSubIpWindowMinutes" v-model.number="form.sub_ip_window_minutes" type="number" min="1" max="1440" step="1" :class="{ 'is-error': !!fieldError.sub_ip_window_minutes }" @focus="clearFieldError('sub_ip_window_minutes')" />
+          <small v-if="fieldError.sub_ip_window_minutes" class="error-text">{{ fieldError.sub_ip_window_minutes }}</small>
+          <small>每个已准入 IP 自最后一次请求起分别保留，默认 10 分钟。</small>
+        </label>
       </div>
     </section>
 
@@ -223,6 +233,8 @@ type Settings = {
   upstream_poll_interval_minutes: number;
   upstream_fetch_proxy_url: string;
   sub_rate_limit_per_minute: number;
+  sub_ip_limit: number;
+  sub_ip_window_minutes: number;
   sub_wait_node_pool_ms: number;
   sub_wait_template_ms: number;
   login_fail_limit: number;
@@ -255,6 +267,8 @@ const form = reactive<Settings & {
   upstream_poll_interval_minutes: 60,
   upstream_fetch_proxy_url: defaultUpstreamFetchProxyUrl,
   sub_rate_limit_per_minute: 60,
+  sub_ip_limit: 3,
+  sub_ip_window_minutes: 10,
   sub_wait_node_pool_ms: 1500,
   sub_wait_template_ms: 3000,
   login_fail_limit: 5,
@@ -364,6 +378,8 @@ async function save() {
       upstream_poll_interval_minutes: Math.max(0, Number(form.upstream_poll_interval_minutes) || 0),
       upstream_fetch_proxy_url: String(form.upstream_fetch_proxy_url || defaultUpstreamFetchProxyUrl).trim(),
       sub_rate_limit_per_minute: Math.max(1, Number(form.sub_rate_limit_per_minute) || 1),
+      sub_ip_limit: Number(form.sub_ip_limit),
+      sub_ip_window_minutes: Number(form.sub_ip_window_minutes),
       sub_wait_node_pool_ms: Math.max(0, Number(form.sub_wait_node_pool_ms) || 0),
       sub_wait_template_ms: Math.max(0, Number(form.sub_wait_template_ms) || 0),
       login_fail_limit: Math.max(1, Number(form.login_fail_limit) || 1),
@@ -489,6 +505,8 @@ function validateForm() {
   if (testUrl && !/^https?:\/\/.+/i.test(testUrl)) fieldError.proxy_test_url = '请输入有效的 http/https 地址';
   if (!validatePositiveInt(Number(form.upstream_poll_interval_minutes), 0, 10080)) fieldError.upstream_poll_interval_minutes = '范围 0~10080 分钟';
   if (!validatePositiveInt(Number(form.sub_rate_limit_per_minute), 1, 10000)) fieldError.sub_rate_limit_per_minute = '范围 1~10000 次/分钟';
+  if (!validatePositiveInt(Number(form.sub_ip_limit), 1, 20)) fieldError.sub_ip_limit = '范围 1~20 个 IP';
+  if (!validatePositiveInt(Number(form.sub_ip_window_minutes), 1, 1440)) fieldError.sub_ip_window_minutes = '范围 1~1440 分钟';
   if (!validatePositiveInt(Number(form.sub_wait_node_pool_ms), 0, 60000)) fieldError.sub_wait_node_pool_ms = '范围 0~60000 毫秒';
   if (!validatePositiveInt(Number(form.sub_wait_template_ms), 0, 120000)) fieldError.sub_wait_template_ms = '范围 0~120000 毫秒';
   if (!fieldError.sub_wait_node_pool_ms && !fieldError.sub_wait_template_ms && Number(form.sub_wait_template_ms) < Number(form.sub_wait_node_pool_ms)) {

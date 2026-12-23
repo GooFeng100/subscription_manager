@@ -359,7 +359,7 @@ router.get("/sub/:token", async (req, res) => {
     );
   };
 
-  if (!await reserveSubscriptionIp(String(syncedUser._id), token, ip)) {
+  if (!await reserveSubscriptionIp(String(syncedUser._id), token, ip, settings.sub_ip_limit, settings.sub_ip_window_minutes)) {
     logAccessAfterResponse(res, {
       userId: String(syncedUser._id),
       username: syncedUser.username,
