@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 后台邮件与 Google 认证配置
+
+- 当前目标与完成状态：用户要求在管理后台“系统设置”中新增邮箱验证和 Google 授权配置，上线后可直接在后台改提供商参数，并要求删除 `.env` 中新增的相关配置代码。已完成本地实现和迁移：后台可开关两项服务、填写发件邮箱/Resend API Key 与 Google 客户端 ID/密钥；密钥加密存入现有 Mongo `system_state`，读取接口只返回已配置状态。原本本地 `.env` 中五个提供商字段已迁入数据库并删除；生产未推送、未部署。
+- 文件变更与关键命令：新增 `backend/src/services/auth-provider-settings.ts`，修改邮件、Google、注册、公开配置及管理员配置接口，修改 `frontend/src/pages/AdminSettingsPage.vue`；删除 `.env.example`、`backend/.env.example`、`.env.production.example` 的提供商字段，本地忽略的 `.env` 同步清除；更新隔离测试夹具和 `docs/auth-module/README.md`。在 `/srv/projects/subscription-manager` 运行 `docker compose build app web`、隔离一次性迁移命令、`docker compose config` 的无敏感值字段检查、`docker compose up -d --no-deps app web`、后台认证配置读写及保密检查、本地 `/config`、Google 授权入口、真实邮箱验证码发送、隔离 Mongo/Redis/app 的 Google 完整回调和邮件重发测试；测试后删除本轮隔离容器和网络。所有检查只输出状态/回调，不输出密钥。
+- Docker/容器状态：本地 app/web 已重建并启动，subconverter 保持运行；Mongo/Redis 沿用现有数据，用户和订阅记录未重建。公网服务器、GitHub、Funnel 未操作。
+- API/界面状态：后台 GET/PUT `/api/admin/auth-providers` 验证通过；空密钥提交保留原值，响应不回传密钥，匿名 GET/PUT 均返回 401。Mongo 记录仅含加密密钥字段，无明文字段。公开 `/config` 的 `emailEnabled`、`googleEnabled` 均为 true；Google 起始授权生成本地 `http://localhost:8084/api/auth/google/callback`；给此前授权的测试邮箱发送登录验证码返回 HTTP 200“验证码已发送”。隔离 Google 全流程及邮件重发测试通过。后台前端已构建并重启，通过原系统设置版式显示两项配置和应登记的回调 URI。
+- 下一步与阻点：完成最终差异检查后仅提交本地分支，不推送。未来真正上线时，基础 `APP_BASE_URL`、`SESSION_SECRET`、HTTPS Cookie、Mongo/Redis 连接仍需服务器配置；Resend/Google 提供商参数可在后台填写。Google Cloud 的外部回调登记仍需管理员在 Google Cloud 操作。
+
 ## 2026-12-23 仅准备既有公网服务器的生产配置
 
 - 当前目标与完成状态：用户澄清“先不用推送，只是以公网方式配置代码”；当前只准备现有公网域名 `sub.889100.xyz` 的生产配置，不部署、不推送、不启用 Funnel 或额外功能。已确认当前公网 `/config` 仅返回旧版 `appBaseUrl`、`nodeEnv`，新模块未上线；本地 app/web 镜像构建通过。生产配置模板已补齐邮件、Google 和 HTTPS 回调项，实际私钥保持空白，仅供未来部署时填到云端私有 `.env.prod`。

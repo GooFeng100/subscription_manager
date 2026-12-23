@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import { env } from "../config/env.js";
 import { redis } from "../lib/redis.js";
+import { getAuthProviderConfig } from "./auth-provider-settings.js";
 
 export type EmailCodePurpose = "register" | "bind" | "login" | "reset";
 
-export function emailAuthConfigured() {
-  return env.EMAIL_PROVIDER === "resend" && Boolean(env.EMAIL_FROM && env.RESEND_API_KEY);
+export async function emailAuthConfigured() {
+  const config = await getAuthProviderConfig();
+  return config.emailEnabled && Boolean(config.emailFrom && config.resendApiKey);
 }
 
 export function normalizeEmail(value: string) {
@@ -25,7 +27,8 @@ function resendKey(purpose: EmailCodePurpose, email: string) {
 }
 
 export async function sendEmailCode(purpose: EmailCodePurpose, email: string, ip: string) {
-  if (!emailAuthConfigured()) {
+  const config = await getAuthProviderConfig();
+  if (!config.emailEnabled || !config.emailFrom || !config.resendApiKey) {
     throw new Error("Email delivery is not configured");
   }
   const ipKey = `sm:email-rate:ip:${digest(ip)}`;
@@ -47,11 +50,11 @@ export async function sendEmailCode(purpose: EmailCodePurpose, email: string, ip
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        Authorization: `Bearer ${config.resendApiKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        from: env.EMAIL_FROM,
+        from: config.emailFrom,
         to: [email],
         subject: `订阅分发系统${labels[purpose]}验证码`,
         text: `您的验证码是 ${code}，5 分钟内有效。若非本人操作，请忽略。`

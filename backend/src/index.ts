@@ -102,8 +102,8 @@ async function bootstrap() {
     res.json({
       appBaseUrl: settings.site_domain || env.APP_BASE_URL,
       nodeEnv: env.NODE_ENV,
-      googleEnabled: googleConfigured(),
-      emailEnabled: emailAuthConfigured(),
+      googleEnabled: await googleConfigured(),
+      emailEnabled: await emailAuthConfigured(),
       turnstileEnabled: turnstileConfigured(),
       turnstileSiteKey: turnstileConfigured() ? env.TURNSTILE_SITE_KEY : undefined
     });

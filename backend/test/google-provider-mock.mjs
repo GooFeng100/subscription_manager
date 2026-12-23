@@ -14,7 +14,7 @@ globalThis.fetch = async (input, init) => {
     const params = new URLSearchParams(init?.body);
     const payload = JSON.parse(Buffer.from(params.get("code") || "", "base64url").toString());
     const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: "https://accounts.google.com", aud: process.env.GOOGLE_CLIENT_ID, sub: payload.sub, email: payload.email, email_verified: true, nonce: payload.nonce, iat: now, exp: now + 300 };
+    const claims = { iss: "https://accounts.google.com", aud: "isolated-google-client-id", sub: payload.sub, email: payload.email, email_verified: true, nonce: payload.nonce, iat: now, exp: now + 300 };
     const header = Buffer.from(JSON.stringify({ alg: "RS256", kid: jwk.kid })).toString("base64url");
     const body = Buffer.from(JSON.stringify(claims)).toString("base64url");
     const signature = crypto.sign("RSA-SHA256", Buffer.from(`${header}.${body}`), privateKey).toString("base64url");

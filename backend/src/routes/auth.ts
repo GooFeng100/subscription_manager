@@ -86,7 +86,7 @@ post("/register", async (req, res) => {
   if (!settings.registration_enabled) {
     return res.status(403).json({ message: "Registration is disabled" });
   }
-  const emailEnabled = emailAuthConfigured();
+  const emailEnabled = await emailAuthConfigured();
   const parsed = (emailEnabled ? userAuthSchema : legacyUserAuthSchema).safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: "Invalid request payload" });

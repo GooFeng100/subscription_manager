@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { MongoClient } from "mongodb";
 import { Redis } from "ioredis";
+import { seedProviderSettings } from "./provider-settings-helper.mjs";
 
 const base = process.env.GOOGLE_TEST_BASE_URL;
 const mongoUri = process.env.GOOGLE_TEST_MONGO_URI;
@@ -15,6 +16,14 @@ const mongo = new MongoClient(mongoUri);
 const redis = new Redis(redisUrl);
 await mongo.connect();
 const db = mongo.db();
+await seedProviderSettings(db, secret, {
+  emailEnabled: true,
+  emailFrom: "test@example.test",
+  resendApiKey: "re_isolated_dummy_key_subscription_test",
+  googleEnabled: true,
+  googleClientId: "isolated-google-client-id",
+  googleClientSecret: "isolated-google-client-secret"
+});
 
 function cookie(response, name) {
   const match = response.headers.get("set-cookie")?.match(new RegExp(`(?:^|,\\s*)${name}=([^;]+)`));

@@ -138,6 +138,48 @@
     </section>
 
     <section class="panel">
+      <div class="panel-head"><h2>邮箱验证</h2></div>
+      <div class="panel-body form-grid">
+        <label>启用邮箱验证码
+          <div class="switch-row"><input id="settings-email-enabled" type="checkbox" v-model="authForm.emailEnabled" /><span>{{ authForm.emailEnabled ? '已开启' : '已关闭' }}</span></div>
+          <small>用于注册、登录、绑定邮箱和找回密码。</small>
+        </label>
+        <label>发件邮箱
+          <input id="settings-email-from" v-model.trim="authForm.emailFrom" type="email" autocomplete="off" placeholder="no-reply@mail.889100.xyz" />
+          <small>须使用已在 Resend 验证的发信域名。</small>
+        </label>
+        <label>Resend API Key
+          <input id="settings-resend-key" v-model="authForm.resendApiKey" type="password" autocomplete="new-password" :placeholder="authForm.hasResendApiKey ? '已配置；留空保持原密钥' : '请输入 API Key'" />
+          <small>密钥只在保存时提交，页面不会显示已保存的值。</small>
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Google 授权登录</h2></div>
+      <div class="panel-body form-grid">
+        <label>启用 Google 授权
+          <div class="switch-row"><input id="settings-google-enabled" type="checkbox" v-model="authForm.googleEnabled" /><span>{{ authForm.googleEnabled ? '已开启' : '已关闭' }}</span></div>
+        </label>
+        <label>OAuth 客户端 ID
+          <input id="settings-google-client-id" v-model.trim="authForm.googleClientId" autocomplete="off" placeholder="Google Web 客户端 ID" />
+        </label>
+        <label>OAuth 客户端密钥
+          <input id="settings-google-client-secret" v-model="authForm.googleClientSecret" type="password" autocomplete="new-password" :placeholder="authForm.hasGoogleClientSecret ? '已配置；留空保持原密钥' : '请输入客户端密钥'" />
+          <small>密钥只在保存时提交，页面不会显示已保存的值。</small>
+        </label>
+        <label>需要登记的重定向 URI
+          <input :value="authForm.googleRedirectUri" readonly class="readonly" />
+          <small>将此地址完整填写到 Google Cloud 的 Web OAuth 客户端。</small>
+        </label>
+      </div>
+      <div class="auth-actions">
+        <span class="msg" :class="{ ok: authMsgType === 'ok', bad: authMsgType === 'bad' }">{{ authMsg }}</span>
+        <button type="button" class="primary" :disabled="authSaving" @click="saveAuth">{{ authSaving ? '保存中...' : '保存邮箱与 Google 配置' }}</button>
+      </div>
+    </section>
+
+    <section class="panel">
       <div class="panel-head"><h2>安全策略</h2></div>
       <div class="panel-body form-grid">
         <label><span class="label-title">登录失败阈值 <em class="req">*</em></span>
@@ -193,6 +235,15 @@ type Settings = {
   register_ip_window_minutes: number;
   site_domain: string;
 };
+type AuthSettings = {
+  emailEnabled: boolean;
+  emailFrom: string;
+  hasResendApiKey: boolean;
+  googleEnabled: boolean;
+  googleClientId: string;
+  hasGoogleClientSecret: boolean;
+  googleRedirectUri: string;
+};
 
 const defaultConverterBackendUrl = 'http://subconverter:25500/sub';
 const defaultUpstreamFetchProxyUrl = 'http://100.69.223.58:17890';
@@ -217,6 +268,20 @@ const form = reactive<Settings & {
   site_domain: '',
   use_custom_converter_backend_url: false
 });
+const authForm = reactive<AuthSettings & { resendApiKey: string; googleClientSecret: string }>({
+  emailEnabled: false,
+  emailFrom: '',
+  hasResendApiKey: false,
+  resendApiKey: '',
+  googleEnabled: false,
+  googleClientId: '',
+  hasGoogleClientSecret: false,
+  googleClientSecret: '',
+  googleRedirectUri: ''
+});
+const authSaving = ref(false);
+const authMsg = ref('');
+const authMsgType = ref<'ok' | 'bad' | ''>('');
 
 const targetOptions = [
   { value: 'clash', label: 'Clash' },
@@ -254,6 +319,54 @@ async function load() {
     error.value = `读取设置失败：${(e as Error).message}`;
     msg.value = '已保留本地编辑值';
     msgType.value = 'bad';
+  }
+}
+
+async function loadAuth() {
+  try {
+    const data = await api<AuthSettings>('/api/admin/auth-providers');
+    Object.assign(authForm, data, { resendApiKey: '', googleClientSecret: '' });
+    authMsg.value = '';
+    authMsgType.value = '';
+  } catch (e) {
+    authMsg.value = `读取认证配置失败：${(e as Error).message}`;
+    authMsgType.value = 'bad';
+  }
+}
+
+async function saveAuth() {
+  if (authSaving.value) return;
+  if (authForm.emailEnabled && (!/^\S+@[^\s@]+\.[^\s@]+$/.test(authForm.emailFrom) || (!authForm.hasResendApiKey && !authForm.resendApiKey.trim()))) {
+    authMsg.value = '请填写有效发件邮箱和 Resend API Key';
+    authMsgType.value = 'bad';
+    return;
+  }
+  if (authForm.googleEnabled && (!authForm.googleClientId.trim() || (!authForm.hasGoogleClientSecret && !authForm.googleClientSecret.trim()))) {
+    authMsg.value = '请填写 Google 客户端 ID 和密钥';
+    authMsgType.value = 'bad';
+    return;
+  }
+  authSaving.value = true;
+  try {
+    const result = await api<{ message: string; settings: AuthSettings }>('/api/admin/auth-providers', {
+      method: 'PUT',
+      body: JSON.stringify({
+        emailEnabled: authForm.emailEnabled,
+        emailFrom: authForm.emailFrom.trim(),
+        resendApiKey: authForm.resendApiKey.trim(),
+        googleEnabled: authForm.googleEnabled,
+        googleClientId: authForm.googleClientId.trim(),
+        googleClientSecret: authForm.googleClientSecret.trim()
+      })
+    });
+    Object.assign(authForm, result.settings, { resendApiKey: '', googleClientSecret: '' });
+    authMsg.value = result.message || '认证配置已保存';
+    authMsgType.value = 'ok';
+  } catch (e) {
+    authMsg.value = `保存失败：${(e as Error).message}`;
+    authMsgType.value = 'bad';
+  } finally {
+    authSaving.value = false;
   }
 }
 
@@ -396,7 +509,7 @@ function validateForm() {
 }
 
 onMounted(async () => {
-  await load();
+  await Promise.all([load(), loadAuth()]);
 });
 </script>
 
@@ -475,6 +588,10 @@ h1 { margin: 0; color: #0f172a; }
 .foot-actions button:hover { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; }
 .foot-actions .primary { border-color: #1d4ed8; background: #2563eb; color: #fff; }
 .foot-actions .primary:hover { background: #1d4ed8; color: #fff; }
+.auth-actions { display: flex; align-items: center; gap: 12px; padding: 0 14px 14px; }
+.auth-actions .msg { margin-right: auto; }
+.auth-actions button { border: 1px solid #1d4ed8; background: #2563eb; color: #fff; border-radius: 8px; padding: 8px 12px; min-height: 40px; cursor: pointer; }
+.auth-actions button:disabled { opacity: .65; cursor: wait; }
 
 @media (max-width: 980px) {
   .form-grid { grid-template-columns: 1fr; }
@@ -482,5 +599,7 @@ h1 { margin: 0; color: #0f172a; }
   .foot-actions button { flex: 1 1 auto; min-width: 96px; }
   .proxy-test-row { grid-template-columns: 1fr; }
   .proxy-test-btn { width: 100%; }
+  .auth-actions { flex-wrap: wrap; }
+  .auth-actions button { width: 100%; }
 }
 </style>

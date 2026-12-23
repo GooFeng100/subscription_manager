@@ -63,13 +63,13 @@ async function shortenLegacyGoogleUsername(user: { _id: ObjectId; username: stri
 }
 
 async function begin(req: import("express").Request, res: import("express").Response, mode: "login" | "bind") {
-  if (!googleConfigured()) return res.status(503).json({ message: "Google 登录尚未配置" });
+  if (!await googleConfigured()) return res.status(503).json({ message: "Google 登录尚未配置" });
   const state = randomUrlToken();
   const nonce = randomUrlToken();
   const verifier = randomUrlToken();
   await redis.set(stateKey(state), JSON.stringify({ mode, nonce, verifier, userId: mode === "bind" ? req.session.userId : null, sid: mode === "bind" ? req.sessionID : null }), "EX", 600);
   res.cookie(STATE_COOKIE, state, cookieOptions(600000, "/api/auth/google/callback"));
-  const url = authorizationUrl(state, nonce, verifier);
+  const url = await authorizationUrl(state, nonce, verifier);
   return mode === "login" ? res.redirect(url) : res.json({ url });
 }
 
@@ -88,7 +88,7 @@ get("/google/callback", async (req, res) => {
   const code = typeof req.query.code === "string" ? req.query.code : "";
   const cookie = cookieValue(req.get("cookie"), STATE_COOKIE);
   res.clearCookie(STATE_COOKIE, cookieOptions(0, "/api/auth/google/callback"));
-  if (!state || !code || !cookie || state !== cookie || !googleConfigured()) return res.redirect("/login?error=google_failed");
+  if (!state || !code || !cookie || state !== cookie || !await googleConfigured()) return res.redirect("/login?error=google_failed");
   const raw = await redis.getdel(stateKey(state));
   if (!raw) return res.redirect("/login?error=google_failed");
   try {

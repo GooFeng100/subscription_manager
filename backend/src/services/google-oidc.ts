@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import { env } from "../config/env.js";
+import { getAuthProviderConfig } from "./auth-provider-settings.js";
 
 type GoogleClaims = { iss: string; aud: string; exp: number; iat: number; nonce: string; sub: string; email: string; email_verified: boolean };
 type Jwk = JsonWebKey & { kid?: string; alg?: string; use?: string };
 
-export function googleConfigured() {
-  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+export async function googleConfigured() {
+  const config = await getAuthProviderConfig();
+  return config.googleEnabled && Boolean(config.googleClientId && config.googleClientSecret);
 }
 
 export function googleRedirectUri() {
@@ -20,9 +22,11 @@ export function codeChallenge(verifier: string) {
   return crypto.createHash("sha256").update(verifier).digest("base64url");
 }
 
-export function authorizationUrl(state: string, nonce: string, verifier: string) {
+export async function authorizationUrl(state: string, nonce: string, verifier: string) {
+  const config = await getAuthProviderConfig();
+  if (!config.googleEnabled || !config.googleClientId || !config.googleClientSecret) throw new Error("Google authorization is not configured");
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  url.searchParams.set("client_id", env.GOOGLE_CLIENT_ID!);
+  url.searchParams.set("client_id", config.googleClientId);
   url.searchParams.set("redirect_uri", googleRedirectUri());
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", "openid email profile");
@@ -34,12 +38,14 @@ export function authorizationUrl(state: string, nonce: string, verifier: string)
 }
 
 export async function exchangeGoogleCode(code: string, verifier: string) {
+  const config = await getAuthProviderConfig();
+  if (!config.googleEnabled || !config.googleClientId || !config.googleClientSecret) throw new Error("Google authorization is not configured");
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      code, code_verifier: verifier, client_id: env.GOOGLE_CLIENT_ID!,
-      client_secret: env.GOOGLE_CLIENT_SECRET!, redirect_uri: googleRedirectUri(),
+      code, code_verifier: verifier, client_id: config.googleClientId,
+      client_secret: config.googleClientSecret, redirect_uri: googleRedirectUri(),
       grant_type: "authorization_code"
     }),
     signal: AbortSignal.timeout(10000)
@@ -64,6 +70,7 @@ async function googleKeys() {
 }
 
 export async function verifyGoogleIdToken(token: string, expectedNonce: string): Promise<GoogleClaims> {
+  const config = await getAuthProviderConfig();
   const pieces = token.split(".");
   if (pieces.length !== 3) throw new Error("Invalid ID token");
   const header = JSON.parse(Buffer.from(pieces[0], "base64url").toString()) as { alg?: string; kid?: string };
@@ -76,7 +83,7 @@ export async function verifyGoogleIdToken(token: string, expectedNonce: string):
   const claims = JSON.parse(Buffer.from(pieces[1], "base64url").toString()) as GoogleClaims;
   const now = Math.floor(Date.now() / 1000);
   if (!["https://accounts.google.com", "accounts.google.com"].includes(claims.iss)
-    || claims.aud !== env.GOOGLE_CLIENT_ID || claims.exp <= now || claims.iat > now + 60
+    || claims.aud !== config.googleClientId || claims.exp <= now || claims.iat > now + 60
     || claims.nonce !== expectedNonce || !claims.sub || !claims.email || claims.email_verified !== true) {
     throw new Error("Invalid Google ID token claims");
   }

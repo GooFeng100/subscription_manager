@@ -19,13 +19,13 @@
 
 ## 运行配置
 
-截至 2026-12-23，认证模块在 `/srv/projects/subscription-manager` 的本地开发环境运行和验证，尚未部署到公网服务器。Resend 邮件已在本地配置并验证真实收件，Google 凭据已配置且用户通过 SSH 隧道完成真实 Google 授权登录。当前仅准备既有公网服务器和域名的生产配置，不推送代码或启用 Funnel 等额外入口。新注册要求用户名、邮箱、密码和六位邮箱验证码；旧用户继续可用用户名和原密码登录。
+截至 2026-12-23，认证模块在 `/srv/projects/subscription-manager` 的本地开发环境运行和验证，尚未部署到公网服务器。Resend 邮件已在本地配置并验证真实收件，Google 凭据已配置且用户通过 SSH 隧道完成真实 Google 授权登录。当前仅准备既有公网服务器和域名的生产配置，不推送代码或启用 Funnel 等额外入口。Resend 与 Google 凭据现由管理员在“系统设置”中维护，已从本地 `.env` 迁入加密数据库记录。新注册要求用户名、邮箱、密码和六位邮箱验证码；旧用户继续可用用户名和原密码登录。
 
 登录、注册和用户端页面已沿用现有卡片布局整合新功能：登录页共用“用户名或邮箱”输入框，输入邮箱后才显示密码/验证码选择；表单外只保留带 Google 彩色图标的额外登录入口，注册页没有额外 Google 按钮。服务未配置时对应入口显示“待启用”且无法提交。注册按钮允许点击检查未满足的要求，并显示首个具体问题、聚焦对应输入框；提交过程中禁用以防重复注册。账号安全页集中展示邮箱、Google、修改密码和登录设备；已有账号可输入密码后使用 Google 授权绑定，Google 新用户无需当前密码即可凭邮箱验证码绑定邮箱。未绑定邮箱时只显示“绑定”，点击后才展开验证表单；绑定后只显示“解除绑定”，点击后出现二次确认提示，确认后解除绑定。Google 新用户绑定邮箱后，可在找回密码页凭验证码设置本站密码。登录、注册、绑定、找回密码的发信结果与错误均显示在验证码控件附近；发送中禁用按钮，成功后显示 1 分钟重发倒计时。订阅控制台提供账号安全入口；原 `/password` 地址跳转到账户安全页。
 
 管理员 `/admin/users` 的邮箱列、筛选、详情和编辑弹窗只显示 `user_identities` 中的有效邮箱绑定，列表隐藏内部用户编号。编辑弹窗中的邮箱为灰色只读；新增用户时没有邮箱输入项。管理员新增或修改用户接口拒绝提交 `email` 字段，邮箱只能由用户在账户安全页通过验证码绑定。历史 `users.contact` 是自由文本，不自动迁移或显示为已绑定邮箱。内部用户 ID 仍用于 API 定位用户，不影响订阅记录。
 
-启用完整认证能力前，应在现有 `.env` 设置以下值，并完成真实服务验收：
+部署时仍需在服务器基础环境设置以下值；Resend 和 Google 的开关、发件邮箱、客户端 ID 与密钥在管理后台“系统设置”中填写并保存，无须再编辑 `.env` 来更改这两项服务：
 
 | 变量 | 用途 |
 |---|---|
@@ -33,9 +33,9 @@
 | `SESSION_SECRET` | 强随机密钥；也用于验证码 HMAC。 |
 | `SESSION_COOKIE_SECURE=true` | HTTPS 站点应启用 Secure Cookie；Compose 从 `.env` 读取该值，本地 HTTP 测试默认 `false`。 |
 | `AUTH_ALLOWED_ORIGINS` | 可选，额外允许的前端 Origin，逗号分隔；仅填可信开发/正式来源。 |
-| `EMAIL_PROVIDER=resend`、`EMAIL_FROM`、`RESEND_API_KEY` | 开启邮箱发送。未配置时发送接口返回 503，不会生成无法验证的账号。发信域需完成 SPF/DKIM/DMARC。发送器集中于 `services/email-code.ts`，可扩展 SMTP。 |
-| `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | 两项齐备才展示 Google 登录。Google Console 中精确登记 `<APP_BASE_URL 的 origin>/api/auth/google/callback`。本地测试可使用 `localhost` 回调或 HTTPS 域名；当前局域网 IP 的 HTTP 地址不符合 Google 回调地址规则。 |
 | `TURNSTILE_ENABLED=true`、`TURNSTILE_SITE_KEY`、`TURNSTILE_SECRET_KEY` | 验证码发送入口启用 Turnstile；前端提交 token，服务端核对 success、hostname、action。 |
+
+后台认证配置存于 `system_state` 的独立记录；Resend API Key 和 Google 客户端密钥使用由现有 `SESSION_SECRET` 派生的 AES-256-GCM 密钥加密。读取接口只返回是否已配置，密钥输入框留空时保留旧值。更换 `SESSION_SECRET` 前必须先安排密钥迁移，否则既有加密配置无法读取。保存后发信、Google 授权和公开 `/config` 立即读取新配置，无需重启。Google Cloud 中还须精确登记系统设置页面展示的回调地址；该外部登记无法由本站后台代替。
 
 `/config` 只返回公开的邮箱、Google、Turnstile 功能状态及 Turnstile Site Key，绝不返回私钥。邮箱和 Google 服务不开启时，旧用户名密码注册及登录仍可使用。Google 身份另存授权时返回的 Google 邮箱，仅在本人账户安全页展示；它不会被当作本站邮箱验证码绑定。旧 Google 身份在再次 Google 登录时补齐显示邮箱。新 Google 用户初始只有 Google 登录方式；如需邮箱验证码登录，应在账号安全页用验证码绑定邮箱，随后可通过找回密码流程设置本站密码。来源校验同时接受 `.env` 中的 `APP_BASE_URL` 和后台运行设置 `site_domain` 的 origin。
 
@@ -43,7 +43,7 @@
 
 ## 数据与发布
 
-启动时 `ensureIndexes()` 在新增 `user_identities` 上创建 `(provider,provider_subject)` 唯一索引、`(user_id,provider)` 条件唯一索引。无需重建或导入 `users`，也不修改现有订阅 token。2026-12-23 已备份本地 Mongo/Redis 至项目内忽略目录 `backups/auth-20261223/`，重建本地 app/web 并完成局域网验证；原有 13 名用户的订阅字段摘要与真实 SS 订阅响应摘要部署前后一致。未来公网部署使用现有 `https://sub.889100.xyz` 和云端外层 Compose；发布前备份云端数据库与外层配置，并在云端 `.env.prod` 配置邮件、Google 凭据及 `SESSION_COOKIE_SECURE=true`，在 Google Cloud 登记 `https://sub.889100.xyz/api/auth/google/callback`。部署后验收真实邮件送达、Google 回调、HTTPS Cookie 与退出，以及反向代理 Origin；不启用本地 Funnel。
+启动时 `ensureIndexes()` 在新增 `user_identities` 上创建 `(provider,provider_subject)` 唯一索引、`(user_id,provider)` 条件唯一索引。无需重建或导入 `users`，也不修改现有订阅 token。2026-12-23 已备份本地 Mongo/Redis 至项目内忽略目录 `backups/auth-20261223/`，重建本地 app/web 并完成局域网验证；原有 13 名用户的订阅字段摘要与真实 SS 订阅响应摘要部署前后一致。未来公网部署使用现有 `https://sub.889100.xyz` 和云端外层 Compose；发布前备份云端数据库与外层配置，在云端基础配置中设 `SESSION_COOKIE_SECURE=true`，上线后在管理后台填写 Resend 与 Google 参数，并在 Google Cloud 登记 `https://sub.889100.xyz/api/auth/google/callback`。部署后验收真实邮件送达、Google 回调、HTTPS Cookie 与退出，以及反向代理 Origin；不启用本地 Funnel。
 
 ## 本地验证
 

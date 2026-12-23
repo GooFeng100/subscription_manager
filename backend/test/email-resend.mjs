@@ -1,9 +1,22 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { MongoClient } from "mongodb";
+import { seedProviderSettings } from "./provider-settings-helper.mjs";
 
-if (!process.env.REDIS_URL?.includes("sm_auth_check_redis") || !process.env.SESSION_SECRET || process.env.RESEND_API_KEY !== "re_isolated_dummy_key_subscription_test") {
-  throw new Error("Email resend test must use isolated Redis and a dummy Resend key");
+if (!process.env.REDIS_URL?.includes("sm_auth_check_redis") || !process.env.MONGODB_URI?.includes("sm_auth_check_mongo") || !process.env.SESSION_SECRET) {
+  throw new Error("Email resend test must use isolated Mongo/Redis");
 }
+
+const mongo = new MongoClient(process.env.MONGODB_URI);
+await mongo.connect();
+await seedProviderSettings(mongo.db(), process.env.SESSION_SECRET, {
+  emailEnabled: true,
+  emailFrom: "test@example.test",
+  resendApiKey: "re_isolated_dummy_key_subscription_test",
+  googleEnabled: false,
+  googleClientId: "",
+  googleClientSecret: ""
+});
 
 const { sendEmailCode, consumeEmailCode } = await import("../dist/services/email-code.js");
 const { redis } = await import("../dist/lib/redis.js");
@@ -44,4 +57,7 @@ try {
   console.log("Isolated email resend test passed: one-minute throttle, code replacement, five-minute validity, provider failure recovery.");
 } finally {
   await redis.quit();
+  await mongo.close();
 }
+// The imported application DB module keeps its own client open in this isolated process.
+process.exit(0);

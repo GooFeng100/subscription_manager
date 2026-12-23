@@ -6,6 +6,8 @@ import { requireAdmin } from "../middleware/require-role.js";
 import { activationCodesCol, authLogsCol, subAccessLogsCol } from "../lib/db.js";
 import { getRuntimeSettings, updateRuntimeSettings } from "../lib/runtime-settings.js";
 import { expireFixedActivationCodes } from "../services/activation-code-expiry.js";
+import { authProviderUpdateSchema, getAuthProviderSettingsView, updateAuthProviderSettings } from "../services/auth-provider-settings.js";
+import { safeHandler } from "../lib/async-route.js";
 
 const router = Router();
 const require = createRequire(import.meta.url);
@@ -92,6 +94,24 @@ router.put("/admin/settings", requireAdmin, async (req, res) => {
   const updated = await updateRuntimeSettings(parsed.data);
   return res.json({ message: "updated", settings: updated });
 });
+
+router.get("/admin/auth-providers", requireAdmin, safeHandler(async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  return res.json(await getAuthProviderSettingsView());
+}));
+
+router.put("/admin/auth-providers", requireAdmin, safeHandler(async (req, res) => {
+  const parsed = authProviderUpdateSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: "认证配置格式不正确" });
+  try {
+    const settings = await updateAuthProviderSettings(parsed.data);
+    res.set("Cache-Control", "no-store");
+    return res.json({ message: "认证配置已保存", settings });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("启用")) return res.status(400).json({ message: error.message });
+    throw error;
+  }
+}));
 
 function maskProxyUrl(url: string) {
   try {
