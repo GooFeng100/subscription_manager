@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 管理后台退出登录本地 Origin 配置修复
+
+- 当前目标与完成状态：用户反馈前轮前端修复后仍无法退出，并询问 app 是否重新加载。确认前轮只重建了 web；本轮定位到 app 的 Origin 白名单仅含 `http://localhost:8084`，从 `127.0.0.1` 或局域网 IP 访问时浏览器的 POST 请求返回 403 `Invalid request origin`。已补齐本地可信访问地址、重启 app，并通过真实浏览器登录/退出流程验证成功。未推送公网。
+- 文件变更与关键命令：在本项目 Git 忽略的 `.env` 中新增 `AUTH_ALLOWED_ORIGINS`，包含 `http://192.168.10.5:8084`、`http://127.0.0.1:8084` 和本机 Tailscale 地址 `http://100.66.146.97:8084`；保留 `APP_BASE_URL=http://localhost:8084` 供 Google OAuth 回调使用。更新本文件；临时真实浏览器验证脚本位于本项目忽略目录 `backups/auth-ui-20261223/admin-logout-real.mjs`。在 `/srv/projects/subscription-manager` 执行 `docker compose up -d --no-deps --force-recreate app`、Playwright Chromium 真实管理员登录/退出测试、`docker compose ps`、`curl /health`、`git diff --check`。测试使用本地管理员凭据，未输出密码；产生正常登录/退出日志及最后登录时间更新。
+- Docker/容器状态：app 已按新环境变量重建容器并运行；web 和 subconverter 保持运行。`/health` HTTP 200，Mongo/Redis connected；公网服务器未改。
+- API/界面状态：问题复现为 `http://127.0.0.1:8084` 的浏览器管理员登录 POST 返回 403，页面显示 `Invalid request origin`。修复后通过 `http://192.168.10.5:8084` 的真实 Chromium 流程验证登录接口 200、后台退出按钮可见、退出后会话 `authenticated:false`，刷新仍停留 `/login`；后端直连登录/退出接口亦返回 200 且会话失效。
+- 下一步与阻点：用户刷新本地 `http://192.168.10.5:8084/admin/users` 后点击退出登录验收；如果使用其他地址访问，需将其精确 Origin 加入本地 `.env` 的 `AUTH_ALLOWED_ORIGINS` 并重启 app。当前已知本地访问地址无阻点。
+
 ## 2026-12-23 管理后台退出登录修复
 
 - 当前目标与完成状态：修复后台侧栏退出按钮随长页面落到视口下方，以及退出后可能因前端认证缓存仍被路由守卫带回后台的问题。代码、本地构建、浏览器验证和本地 web 更新已完成；未推送公网。
