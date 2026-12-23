@@ -1,5 +1,13 @@
 # TASK_STATE
 
+## 2026-12-23 订阅日志节点组名称动态展示
+
+- 当前目标与完成状态：已在本地修改订阅访问日志展示，将 `group=<节点组 ID>` 显示为当前节点组名称；节点组改名后旧日志刷新即可显示新名称，已删除的节点组显示“未知节点组”。MongoDB 日志原始消息保留 ID 供追溯。待云端重建 app/web 后生效。
+- 文件变更与关键命令：`backend/src/routes/stage7.ts` 对当前页涉及的节点组 ID 做一次批量查询并返回 `message_display`；`frontend/src/pages/AdminLogsPage.vue` 优先使用展示消息；本文件记录状态。实际项目目录 `/srv/projects/subscription-manager` 执行 Docker Node 容器中的 `npm run build` 与 `npm run typecheck`、`git diff --check`，均通过。旧 NAS 路径 `/vol1/1000/docker/subscription_manager` 在当前机器不存在。
+- Docker/容器状态：本轮仅运行自动退出的 Node 构建容器；未重建、重启本地或公网 app/web。
+- API/界面状态：后端编译与前端类型检查通过；尚未调用带管理员登录态的实际日志接口，也未进行浏览器验收。IP 归属地仍由 Redis 按 IP 缓存：成功结果 7 天、无数据结果 30 分钟，只在缓存缺失或过期时批量请求定位服务；不存入 MongoDB 日志。
+- 下一步与阻点：推送 `codex/auth-module` 后，云端拉取并重建 app/web，再在日志页验证现有记录与节点组改名同步。当前无代码阻点。
+
 ## 2026-12-23 公网部署后健康检查 502 核验
 
 - 当前目标与完成状态：用户截图显示公网云端 `app`、`web` 镜像构建成功且容器启动，但启动完成同一秒的 `curl` 返回 HTTP 502。约一分钟后从本地开发机通过公网域名重新请求 `/health`，已返回 HTTP 200，MongoDB 与 Redis 均 connected。判断首次 502 与应用启动就绪时间有关；尚未获得云端容器日志，不能排除其他短暂原因。

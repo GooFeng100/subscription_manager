@@ -113,7 +113,7 @@
                 <td>{{ r.status_code }}</td>
                 <td>{{ fmtDurationMs(r.response_time_ms) }}</td>
                 <td><span class="status" :class="r.success ? 'is-ok' : 'is-bad'">{{ r.success ? '成功' : '失败' }}</span></td>
-                <td>{{ logMessageLabel(r.message) }}</td>
+                <td>{{ logMessageLabel(r.message_display ?? r.message) }}</td>
               </tr>
               <tr v-if="loadingSub" class="empty-row"><td colspan="9">加载中...</td></tr>
               <tr v-else-if="subRows.length === 0" class="empty-row"><td colspan="9">暂无日志</td></tr>
@@ -142,7 +142,7 @@ import { api, fmtDateOnly } from '../lib/api';
 type Tab = 'auth' | 'code' | 'sub';
 type AuthRow = { id: string; username: string; action: string; success: boolean; message: string; ip: string; ip_location?: string | null; created_at: string };
 type CodeRow = { id: string; code: string; mode?: 'add_days' | 'fixed_expire_date' | string; duration_days?: number; fixedExpireDate?: string | null; oldExpireAt?: string | null; newExpireAt?: string | null; revokeReason?: string | null; status: 'used' | 'revoked' | string; used_by_username: string | null; used_at: string | null; revoked_at: string | null; note: string | null };
-type SubRow = { id: string; username: string | null; token: string; target: string; ip: string; ip_location?: string | null; status_code: number; success: boolean; message: string; response_time_ms?: number | null; created_at: string };
+type SubRow = { id: string; username: string | null; token: string; target: string; ip: string; ip_location?: string | null; status_code: number; success: boolean; message: string; message_display?: string; response_time_ms?: number | null; created_at: string };
 type PaginatedResponse<T> = { items: T[]; total?: number; page?: number; pageSize?: number };
 
 const PAGE_SIZE = 10;

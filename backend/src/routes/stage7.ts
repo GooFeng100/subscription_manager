@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { createRequire } from "node:module";
 import { isIP } from "node:net";
+import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { requireAdmin } from "../middleware/require-role.js";
-import { activationCodesCol, authLogsCol, subAccessLogsCol } from "../lib/db.js";
+import { activationCodesCol, authLogsCol, nodeGroupsCol, subAccessLogsCol } from "../lib/db.js";
 import { getRuntimeSettings, updateRuntimeSettings } from "../lib/runtime-settings.js";
 import { expireFixedActivationCodes } from "../services/activation-code-expiry.js";
 import { authProviderUpdateSchema, getAuthProviderSettingsView, updateAuthProviderSettings } from "../services/auth-provider-settings.js";
@@ -349,7 +350,18 @@ router.get("/admin/logs/sub-access", requireAdmin, async (req, res) => {
     subAccessLogsCol().countDocuments(filter),
     subAccessLogsCol().find(filter).sort({ created_at: -1 }).skip(pageOffset(page, pageSize)).limit(pageSize).toArray()
   ]);
-  const ipLocations = await getIpLocations(docs.map((doc) => doc.ip));
+  const groupIdPattern = /\bgroup=([0-9a-f]{24})\b/i;
+  const groupIds = [...new Set(docs.flatMap((doc) => {
+    const id = groupIdPattern.exec(doc.message)?.[1];
+    return id ? [id.toLowerCase()] : [];
+  }))];
+  const [ipLocations, groups] = await Promise.all([
+    getIpLocations(docs.map((doc) => doc.ip)),
+    groupIds.length
+      ? nodeGroupsCol().find({ _id: { $in: groupIds.map((id) => new ObjectId(id)) } }).toArray()
+      : Promise.resolve([])
+  ]);
+  const groupNames = new Map(groups.map((group) => [String(group._id), group.name]));
   return res.json({
     total,
     page,
@@ -364,6 +376,8 @@ router.get("/admin/logs/sub-access", requireAdmin, async (req, res) => {
       status_code: doc.status_code,
       success: doc.success,
       message: doc.message,
+      message_display: doc.message.replace(/\bgroup=([0-9a-f]{24})\b/gi, (_match, id: string) =>
+        `group=${groupNames.get(id.toLowerCase()) || "未知节点组"}`),
       response_time_ms: doc.response_time_ms ?? null,
       created_at: doc.created_at
     }))
